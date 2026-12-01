@@ -17,8 +17,8 @@ importers:
         specifier: ^16.0.3
         version: 16.0.3
       dotenv-expand:
-        specifier: ^10.0.0
-        version: 10.0.0
+        specifier: ^12.0.3
+        version: 12.0.3
       lodash-es:
         specifier: ^4.17.23
         version: 4.17.23
@@ -34,7 +34,10 @@ importers:
         version: 18.15.5
       ipfs-gateway-emulator:
         specifier: 4.2.1-ipfs.2
-        version: 4.2.1-ipfs.2
+        version: 4.2.1-ipfs.2(supports-color@5.5.0)
+      ldenv-0.6.0:
+        specifier: npm:ldenv@0.6.0
+        version: ldenv@0.6.0
       prettier:
         specifier: ^3.8.0
         version: 3.8.1
@@ -43,7 +46,7 @@ importers:
         version: 0.0.1
       tsup:
         specifier: ^6.7.0
-        version: 6.7.0(postcss@8.5.8)(typescript@4.9.5)
+        version: 6.7.0(postcss@8.5.8)(supports-color@5.5.0)(typescript@4.9.5)
       typedoc:
         specifier: ^0.23.28
         version: 0.23.28(typescript@4.9.5)
@@ -364,6 +367,7 @@ packages:
     engines: {node: '>= 10.0.0'}
     cpu: [arm]
     os: [linux]
+    libc: [glibc]
 
   '@parcel/watcher-linux-arm-musl@2.5.6':
     resolution:
@@ -373,6 +377,7 @@ packages:
     engines: {node: '>= 10.0.0'}
     cpu: [arm]
     os: [linux]
+    libc: [musl]
 
   '@parcel/watcher-linux-arm64-glibc@2.5.6':
     resolution:
@@ -382,6 +387,7 @@ packages:
     engines: {node: '>= 10.0.0'}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@parcel/watcher-linux-arm64-musl@2.5.6':
     resolution:
@@ -391,6 +397,7 @@ packages:
     engines: {node: '>= 10.0.0'}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@parcel/watcher-linux-x64-glibc@2.5.6':
     resolution:
@@ -400,6 +407,7 @@ packages:
     engines: {node: '>= 10.0.0'}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@parcel/watcher-linux-x64-musl@2.5.6':
     resolution:
@@ -409,6 +417,7 @@ packages:
     engines: {node: '>= 10.0.0'}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@parcel/watcher-win32-arm64@2.5.6':
     resolution:
@@ -497,6 +506,7 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@rolldown/binding-linux-arm64-musl@1.0.0-rc.12':
     resolution:
@@ -506,6 +516,7 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@rolldown/binding-linux-ppc64-gnu@1.0.0-rc.12':
     resolution:
@@ -515,6 +526,7 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [ppc64]
     os: [linux]
+    libc: [glibc]
 
   '@rolldown/binding-linux-s390x-gnu@1.0.0-rc.12':
     resolution:
@@ -524,6 +536,7 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [s390x]
     os: [linux]
+    libc: [glibc]
 
   '@rolldown/binding-linux-x64-gnu@1.0.0-rc.12':
     resolution:
@@ -533,6 +546,7 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@rolldown/binding-linux-x64-musl@1.0.0-rc.12':
     resolution:
@@ -542,6 +556,7 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@rolldown/binding-openharmony-arm64@1.0.0-rc.12':
     resolution:
@@ -1108,10 +1123,24 @@ packages:
       }
     engines: {node: '>=12'}
 
+  dotenv-expand@12.0.3:
+    resolution:
+      {
+        integrity: sha512-uc47g4b+4k/M/SeaW1y4OApx+mtLWl92l5LMPP0GNXctZqELk+YGgOPIIC5elYmUH4OuoK3JLhuRUYegeySiFA==,
+      }
+    engines: {node: '>=12'}
+
   dotenv@16.0.3:
     resolution:
       {
         integrity: sha512-7GO6HghkA5fYG9TYnNxi14/7K9f5occMlp3zXAuSxn7CKCxt9xbNWG7yF8hTCSUchlfWSe3uLmlPfigevRItzQ==,
+      }
+    engines: {node: '>=12'}
+
+  dotenv@16.6.1:
+    resolution:
+      {
+        integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==,
       }
     engines: {node: '>=12'}
 
@@ -1281,6 +1310,7 @@ packages:
       {
         integrity: sha512-LwaxwyZ72Lk7vZINtNNrywX0ZuLyStrdDtabefZKAY5ZGJhVtgdznluResxNmPitE0SAO+O26sWTHeKSI2wMBA==,
       }
+    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
 
   globby@11.1.0:
     resolution:
@@ -1392,6 +1422,7 @@ packages:
       {
         integrity: sha512-k92I/b08q4wvFscXCLvqfsHCrjrF7yiXsQuIVvVE7N82W3+aqpzuUdBbfhWcy/FZR3/4IgflMgKLOsvPDrGCJA==,
       }
+    deprecated: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
 
   inherits@2.0.3:
     resolution:
@@ -1612,6 +1643,13 @@ packages:
       }
     engines: {node: ^4.8.4 || ^6.10.1 || ^7.10.1 || >= 8.1.4}
 
+  ldenv@0.6.0:
+    resolution:
+      {
+        integrity: sha512-3k5fC5/ZszgMKV3CBDpn5HucU/hyILk9MXUpOXO350sJB5SbS7KVX+HSnXazV8srboWr3b9cdS3f84QPOQTPfg==,
+      }
+    hasBin: true
+
   lightningcss-android-arm64@1.32.0:
     resolution:
       {
@@ -1665,6 +1703,7 @@ packages:
     engines: {node: '>= 12.0.0'}
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   lightningcss-linux-arm64-musl@1.32.0:
     resolution:
@@ -1674,6 +1713,7 @@ packages:
     engines: {node: '>= 12.0.0'}
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   lightningcss-linux-x64-gnu@1.32.0:
     resolution:
@@ -1683,6 +1723,7 @@ packages:
     engines: {node: '>= 12.0.0'}
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   lightningcss-linux-x64-musl@1.32.0:
     resolution:
@@ -1692,6 +1733,7 @@ packages:
     engines: {node: '>= 12.0.0'}
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   lightningcss-win32-arm64-msvc@1.32.0:
     resolution:
@@ -2029,6 +2071,7 @@ packages:
         integrity: sha512-oqk6+05FC0dNVY5NuXuhPEMq+m1b9ZjS9SIhVE9EjwCHZspnmjSO8npbKAEieinR8GeEgbecoQcYIvI/Kwcf6Q==,
       }
     engines: {node: '>=8'}
+    deprecated: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
 
   normalize-path@3.0.0:
     resolution:
@@ -2432,6 +2475,7 @@ packages:
         integrity: sha512-2ymg6oRBpebeZi9UUNsgQ89bhx01TcTkmNTGnNO88imTmbSgy4nfujrgVEFKWpMTEGA11EDkTt7mqObTPdigIA==,
       }
     engines: {node: '>= 8'}
+    deprecated: The work that was done in this beta branch won't be included in future versions
 
   stackback@0.0.2:
     resolution:
@@ -3159,9 +3203,9 @@ snapshots:
       mime-types: 2.1.35
       negotiator: 0.6.3
 
-  agent-base@6.0.2:
+  agent-base@6.0.2(supports-color@5.5.0):
     dependencies:
-      debug: 4.3.4
+      debug: 4.3.4(supports-color@5.5.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -3320,17 +3364,23 @@ snapshots:
       shebang-command: 2.0.0
       which: 2.0.2
 
-  debug@2.6.9:
+  debug@2.6.9(supports-color@5.5.0):
     dependencies:
       ms: 2.0.0
+    optionalDependencies:
+      supports-color: 5.5.0
 
-  debug@3.2.7:
+  debug@3.2.7(supports-color@5.5.0):
     dependencies:
       ms: 2.1.2
+    optionalDependencies:
+      supports-color: 5.5.0
 
-  debug@4.3.4:
+  debug@4.3.4(supports-color@5.5.0):
     dependencies:
       ms: 2.1.2
+    optionalDependencies:
+      supports-color: 5.5.0
 
   deep-equal@1.0.1: {}
 
@@ -3352,7 +3402,13 @@ snapshots:
 
   dotenv-expand@10.0.0: {}
 
+  dotenv-expand@12.0.3:
+    dependencies:
+      dotenv: 16.6.1
+
   dotenv@16.0.3: {}
+
+  dotenv@16.6.1: {}
 
   ee-first@1.1.1: {}
 
@@ -3515,18 +3571,18 @@ snapshots:
       statuses: 2.0.1
       toidentifier: 1.0.1
 
-  http-proxy-agent@4.0.1:
+  http-proxy-agent@4.0.1(supports-color@5.5.0):
     dependencies:
       '@tootallnate/once': 1.1.2
-      agent-base: 6.0.2
-      debug: 4.3.4
+      agent-base: 6.0.2(supports-color@5.5.0)
+      debug: 4.3.4(supports-color@5.5.0)
     transitivePeerDependencies:
       - supports-color
 
-  https-proxy-agent@5.0.1:
+  https-proxy-agent@5.0.1(supports-color@5.5.0):
     dependencies:
-      agent-base: 6.0.2
-      debug: 4.3.4
+      agent-base: 6.0.2(supports-color@5.5.0)
+      debug: 4.3.4(supports-color@5.5.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -3549,24 +3605,24 @@ snapshots:
 
   inherits@2.0.4: {}
 
-  ipfs-gateway-emulator@4.2.1-ipfs.2:
+  ipfs-gateway-emulator@4.2.1-ipfs.2(supports-color@5.5.0):
     dependencies:
-      lws: 3.1.0
+      lws: 3.1.0(supports-color@5.5.0)
       lws-basic-auth: 2.0.0
       lws-blacklist: 3.0.0
       lws-body-parser: 2.0.0
       lws-compress: 2.0.0
       lws-conditional-get: 2.0.0
       lws-cors: 3.1.1
-      lws-index: 2.0.0
+      lws-index: 2.0.0(supports-color@5.5.0)
       lws-json: 2.0.0
-      lws-log: 2.0.0
+      lws-log: 2.0.0(supports-color@5.5.0)
       lws-mime: 2.0.0
       lws-range: 3.0.0
       lws-request-monitor: 2.0.0
-      lws-rewrite: 3.1.1
-      lws-spa: 3.0.0
-      lws-static: 2.0.0
+      lws-rewrite: 3.1.1(supports-color@5.5.0)
+      lws-spa: 3.0.0(supports-color@5.5.0)
+      lws-static: 2.0.0(supports-color@5.5.0)
       node-version-matches: 2.0.1
       slash: 3.0.0
     transitivePeerDependencies:
@@ -3647,9 +3703,9 @@ snapshots:
       koa-is-json: 1.0.0
       streaming-json-stringify: 3.1.0
 
-  koa-morgan@1.0.1:
+  koa-morgan@1.0.1(supports-color@5.5.0):
     dependencies:
-      morgan: 1.10.0
+      morgan: 1.10.0(supports-color@5.5.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -3657,37 +3713,37 @@ snapshots:
     dependencies:
       stream-slice: 0.1.2
 
-  koa-route@3.2.0:
+  koa-route@3.2.0(supports-color@5.5.0):
     dependencies:
-      debug: 4.3.4
+      debug: 4.3.4(supports-color@5.5.0)
       methods: 1.1.2
       path-to-regexp: 1.8.0
     transitivePeerDependencies:
       - supports-color
 
-  koa-send@5.0.1:
+  koa-send@5.0.1(supports-color@5.5.0):
     dependencies:
-      debug: 4.3.4
+      debug: 4.3.4(supports-color@5.5.0)
       http-errors: 1.8.1
       resolve-path: 1.4.0
     transitivePeerDependencies:
       - supports-color
 
-  koa-static@5.0.0:
+  koa-static@5.0.0(supports-color@5.5.0):
     dependencies:
-      debug: 3.2.7
-      koa-send: 5.0.1
+      debug: 3.2.7(supports-color@5.5.0)
+      koa-send: 5.0.1(supports-color@5.5.0)
     transitivePeerDependencies:
       - supports-color
 
-  koa@2.14.1:
+  koa@2.14.1(supports-color@5.5.0):
     dependencies:
       accepts: 1.3.8
       cache-content-type: 1.0.1
       content-disposition: 0.5.4
       content-type: 1.0.5
       cookies: 0.8.0
-      debug: 4.3.4
+      debug: 4.3.4(supports-color@5.5.0)
       delegates: 1.0.0
       depd: 2.0.0
       destroy: 1.2.0
@@ -3707,6 +3763,14 @@ snapshots:
       vary: 1.1.2
     transitivePeerDependencies:
       - supports-color
+
+  ldenv@0.6.0:
+    dependencies:
+      '@parcel/watcher': 2.5.6
+      cross-spawn: 7.0.6
+      dotenv: 16.6.1
+      dotenv-expand: 10.0.0
+      lodash-es: 4.17.23
 
   lightningcss-android-arm64@1.32.0:
     optional: true
@@ -3805,9 +3869,9 @@ snapshots:
     dependencies:
       '@koa/cors': 3.4.3
 
-  lws-index@2.0.0:
+  lws-index@2.0.0(supports-color@5.5.0):
     dependencies:
-      serve-index-75lb: 2.0.1
+      serve-index-75lb: 2.0.1(supports-color@5.5.0)
     transitivePeerDependencies:
       - supports-color
 
@@ -3815,9 +3879,9 @@ snapshots:
     dependencies:
       koa-json: 2.0.2
 
-  lws-log@2.0.0:
+  lws-log@2.0.0(supports-color@5.5.0):
     dependencies:
-      koa-morgan: 1.0.1
+      koa-morgan: 1.0.1(supports-color@5.5.0)
       stream-log-stats: 3.0.2
     transitivePeerDependencies:
       - supports-color
@@ -3832,29 +3896,29 @@ snapshots:
     dependencies:
       byte-size: 6.2.0
 
-  lws-rewrite@3.1.1:
+  lws-rewrite@3.1.1(supports-color@5.5.0):
     dependencies:
       array-back: 4.0.2
-      http-proxy-agent: 4.0.1
-      https-proxy-agent: 5.0.1
-      koa-route: 3.2.0
+      http-proxy-agent: 4.0.1(supports-color@5.5.0)
+      https-proxy-agent: 5.0.1(supports-color@5.5.0)
+      koa-route: 3.2.0(supports-color@5.5.0)
       path-to-regexp: 6.2.1
     transitivePeerDependencies:
       - supports-color
 
-  lws-spa@3.0.0:
+  lws-spa@3.0.0(supports-color@5.5.0):
     dependencies:
-      koa-send: 5.0.1
+      koa-send: 5.0.1(supports-color@5.5.0)
     transitivePeerDependencies:
       - supports-color
 
-  lws-static@2.0.0:
+  lws-static@2.0.0(supports-color@5.5.0):
     dependencies:
-      koa-static: 5.0.0
+      koa-static: 5.0.0(supports-color@5.5.0)
     transitivePeerDependencies:
       - supports-color
 
-  lws@3.1.0:
+  lws@3.1.0(supports-color@5.5.0):
     dependencies:
       ansi-escape-sequences: 5.1.2
       array-back: 4.0.2
@@ -3862,7 +3926,7 @@ snapshots:
       command-line-args: 5.2.1
       command-line-usage: 6.1.3
       create-mixin: 3.0.0
-      koa: 2.14.1
+      koa: 2.14.1(supports-color@5.5.0)
       load-module: 3.0.0
       lodash.assignwith: 4.2.0
       node-version-matches: 2.0.1
@@ -3909,10 +3973,10 @@ snapshots:
     dependencies:
       brace-expansion: 2.0.1
 
-  morgan@1.10.0:
+  morgan@1.10.0(supports-color@5.5.0):
     dependencies:
       basic-auth: 2.0.1
-      debug: 2.6.9
+      debug: 2.6.9(supports-color@5.5.0)
       depd: 2.0.0
       on-finished: 2.3.0
       on-headers: 1.0.2
@@ -4101,11 +4165,11 @@ snapshots:
 
   semver@6.3.0: {}
 
-  serve-index-75lb@2.0.1:
+  serve-index-75lb@2.0.1(supports-color@5.5.0):
     dependencies:
       accepts: 1.3.8
       batch: 0.6.1
-      debug: 2.6.9
+      debug: 2.6.9(supports-color@5.5.0)
       escape-html: 1.0.3
       http-errors: 1.6.3
       mime-types: 2.1.35
@@ -4245,12 +4309,12 @@ snapshots:
 
   tsscmp@1.0.6: {}
 
-  tsup@6.7.0(postcss@8.5.8)(typescript@4.9.5):
+  tsup@6.7.0(postcss@8.5.8)(supports-color@5.5.0)(typescript@4.9.5):
     dependencies:
       bundle-require: 4.0.1(esbuild@0.17.12)
       cac: 6.7.14
       chokidar: 3.5.3
-      debug: 4.3.4
+      debug: 4.3.4(supports-color@5.5.0)
       esbuild: 0.17.12
       execa: 5.1.1
       globby: 11.1.0

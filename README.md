@@ -118,6 +118,7 @@ ldenv -w npm run build ~~ npm run serve ~~
 ### Notes:
 
 - Watch mode monitors all loaded `.env` files (`.env`, `.env.local`, `.env.<mode>`, etc.)
+- It also watches each file listed in `ENV_EXTRA_FILES` (see [Extra files](#extra-files-env_extra_files)) by its own path, including one that does not exist yet (nor its folder): the command restarts when such a file is created, changed or removed
 - Changes are debounced to prevent rapid restarts
 - Press Ctrl+C to stop watch mode
 
@@ -150,11 +151,39 @@ This module expose a single function that uses [dotenv](https://github.com/motdo
 >
 > An env file for a specific mode (e.g. `.env.production`) will take higher priority than a generic one (e.g. `.env`).
 >
-> In addition, environment variables that already exist when the function is executed have the highest priority and will not be overwritten by `.env` files.
+> In addition, environment variables that already exist when the function is executed have the highest priority and will not be overwritten by `.env` files. This holds even when the existing value is EMPTY: `KEY= ldenv <command>` gives the command an empty `KEY`, whatever the files say.
+>
+> The full order, lowest to highest: `.env`, the files of `ENV_EXTRA_FILES` (in list order), `.env.local`, `.env.<mode>`, `.env.<mode>.local`, the process environment.
 >
 > `.env` files are loaded at soon as the function is invoked.
 
-Also, because the module also uses [dotenv-expand](https://github.com/motdotla/dotenv-expand) it expand variables out of the box. To learn more about the syntax, check out their docs.
+## Extra files (`ENV_EXTRA_FILES`)
+
+`ENV_EXTRA_FILES` declares more files to load, outside the command's folder: a comma-separated list of paths, for example a committed file of port defaults and a generated file that overrides them:
+
+```
+# pkg/.env
+ENV_EXTRA_FILES=../dev/ports.env,../.localup/env
+URL=http://127.0.0.1:${PORT_RPC}
+```
+
+- It is read like `ENV_ROOT_FOLDER`: from the process environment first, else from the command folder's `.env`, then `.env.local` (the later wins). It is not itself expanded.
+- Each path is relative to the file that declares it, or to the current directory when it comes from the process environment. An empty value in the process environment disables the files a `.env` declares.
+- A missing file is silently ignored.
+- The files rank above `.env` and below `.env.local`; among them, a later file overrides an earlier one. The process environment stays highest.
+- ldenv passes `ENV_EXTRA_FILES` on to the command with the ABSOLUTE paths it resolved, so a nested ldenv running in another folder reads the same files.
+- In watch mode each listed file is watched by its own path, even when it does not exist yet.
+- `loadEnvWithInfo()` returns the resolved paths as `extraFiles` (existing or not), and the ones it loaded in `loadedFiles`.
+
+Without `ENV_EXTRA_FILES`, ldenv reads nothing outside the command's folder (unless `ENV_ROOT_FOLDER` says otherwise).
+
+## Variable expansion
+
+Because the module also uses [dotenv-expand](https://github.com/motdotla/dotenv-expand) (version 12) it expand variables out of the box (`$X`, `${X}`, `${X:-default}`, `${X-default}`, `${X:+alternate}`, `${X+alternate}`). To learn more about the syntax, check out their docs.
+
+Expansion is progressive: a reference sees the process environment, the keys of the `ENV_EXTRA_FILES` files, and the keys defined EARLIER, in the order of their first appearance across the files (`.env` first, then `.env.local`, and so on). ldenv puts the keys of the extra files first, so `${PORT_RPC}` in `.env` resolves to the extra files' value even when `.env` defines `PORT_RPC` itself, later. A key defined only in a later position (for example only in `.env.<mode>`, referenced from `.env`) is not seen: it expands to the default, or to an empty string.
+
+A process environment value is used as is: it is never expanded. A variable name containing `-` cannot be referenced (`${A-B}` means `A`, defaulting to `B`).
 
 Note that if you want to use $ inside your environment value, you have to escape it with `\.`
 

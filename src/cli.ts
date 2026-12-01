@@ -75,7 +75,11 @@ async function runWatchMode(): Promise<void> {
 	let loadedFiles: string[] = [];
 	let resolvedMode: string | undefined = undefined;
 
-	function loadEnvAndGetFiles(): {files: string[]; mode: string | undefined} {
+	function loadEnvAndGetFiles(): {
+		files: string[];
+		extraFiles: string[];
+		mode: string | undefined;
+	} {
 		// Restore base environment (remove previous .env vars)
 		envManager.restoreBaseEnv();
 
@@ -93,7 +97,7 @@ async function runWatchMode(): Promise<void> {
 			console.log(`[ldenv] Loaded files: ${result.loadedFiles.join(', ')}`);
 		}
 
-		return {files: result.loadedFiles, mode: result.mode};
+		return {files: result.loadedFiles, extraFiles: result.extraFiles, mode: result.mode};
 	}
 
 	async function startCommand(): Promise<void> {
@@ -115,6 +119,8 @@ async function runWatchMode(): Promise<void> {
 		// Reload environment
 		const envResult = loadEnvAndGetFiles();
 		loadedFiles = envResult.files;
+		// ENV_EXTRA_FILES may have changed: watch the new list
+		fileWatcher.watchExtraFiles(envResult.extraFiles);
 
 		// Start command (don't await)
 		await startCommand();
@@ -138,9 +144,14 @@ async function runWatchMode(): Promise<void> {
 
 	// Start watching BEFORE executing the command
 	// Pass the mode so watcher only reacts to relevant .env files
-	await fileWatcher.watch(loadedFiles, resolvedMode, () => {
-		restartWithFreshEnv();
-	});
+	await fileWatcher.watch(
+		loadedFiles,
+		resolvedMode,
+		() => {
+			restartWithFreshEnv();
+		},
+		{extraFiles: initialEnv.extraFiles},
+	);
 
 	if (args.verbose) {
 		console.log(`[ldenv] Watching for changes...`);

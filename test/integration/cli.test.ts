@@ -1,5 +1,15 @@
 import {describe, it, expect, beforeEach, afterEach} from 'vitest';
-import {runCli, runWatchCli, createTempDir, createEnvFile, cleanupTempDir, getFixturePath} from '../setup';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+	runCli,
+	runWatchCli,
+	createTempDir,
+	createEnvFile,
+	cleanupTempDir,
+	getFixturePath,
+	getCliPath,
+} from '../setup';
 
 describe('CLI Integration', () => {
 	let tmpDir: string;
@@ -715,6 +725,134 @@ describe('CLI Integration', () => {
 			expect(result.stdout).toContain('[ldenv] Running:');
 			// First run should output initial
 			expect(result.stdout).toContain('initial');
+		});
+	});
+
+	describe('ENV_EXTRA_FILES', () => {
+		const DECL = 'ENV_EXTRA_FILES=../dev/ports.env,../.localup/env';
+
+		it('XCLI-001: @@X resolves from the extra files, the second over the first', async () => {
+			const pkg = path.join(tmpDir, 'pkg');
+			createEnvFile(pkg, '.env', DECL);
+			createEnvFile(tmpDir, 'dev/ports.env', 'PORT_RPC=8545\nPORT_WEB=5173');
+			createEnvFile(tmpDir, '.localup/env', 'PORT_RPC=29280');
+
+			const result = await runCli(['echo', '@@PORT_RPC', '@@PORT_WEB'], {cwd: pkg});
+
+			expect(result.stdout.trim()).toBe('29280 5173');
+		});
+
+		it('XCLI-002: the child gets ENV_EXTRA_FILES as absolute paths', async () => {
+			const pkg = path.join(tmpDir, 'pkg');
+			createEnvFile(pkg, '.env', DECL);
+
+			const result = await runCli(['printenv', 'ENV_EXTRA_FILES'], {cwd: pkg});
+
+			expect(result.stdout.trim()).toBe(
+				[path.join(tmpDir, 'dev', 'ports.env'), path.join(tmpDir, '.localup', 'env')].join(','),
+			);
+		});
+
+		it('XCLI-003: a nested ldenv in another folder reads the same extra files', async () => {
+			const pkg = path.join(tmpDir, 'pkg');
+			const other = path.join(tmpDir, 'a', 'b', 'other');
+			createEnvFile(pkg, '.env', DECL);
+			createEnvFile(other, '.env', 'OTHER=1');
+			createEnvFile(tmpDir, 'dev/ports.env', 'PORT_RPC=8545');
+			const cliPath = getCliPath();
+			const script = path.join(tmpDir, 'nested.cjs');
+			fs.writeFileSync(
+				script,
+				`const {execFileSync} = require('node:child_process');\n` +
+					`process.stdout.write(execFileSync(process.execPath, [${JSON.stringify(cliPath)}, 'echo', '@@PORT_RPC', '@@OTHER'], {cwd: ${JSON.stringify(other)}}));\n`,
+			);
+
+			const result = await runCli(['node', script], {cwd: pkg});
+
+			expect(result.stdout.trim()).toBe('8545 1');
+		});
+
+		it('XCLI-004: an empty process value wins over the files', async () => {
+			const pkg = path.join(tmpDir, 'pkg');
+			createEnvFile(pkg, '.env', `${DECL}\nKEY=fromenv`);
+			createEnvFile(tmpDir, 'dev/ports.env', 'KEY=fromports');
+
+			const result = await runCli(
+				['node', '-e', '"console.log(JSON.stringify(process.env.KEY))"'],
+				{
+					cwd: pkg,
+					env: {KEY: ''},
+				},
+			);
+
+			expect(result.stdout.trim()).toBe('""');
+		});
+
+		it('XWATCH-001: -w restarts on a change to an extra file', async () => {
+			const pkg = path.join(tmpDir, 'pkg');
+			createEnvFile(pkg, '.env', DECL);
+			createEnvFile(tmpDir, 'dev/ports.env', 'PORT_RPC=8545');
+
+			const result = await runWatchCli(['echo', 'port=@@PORT_RPC'], {
+				cwd: pkg,
+				timeoutMs: 4000,
+				onStart: (_modify, kill) => {
+					setTimeout(() => {
+						fs.writeFileSync(path.join(tmpDir, 'dev', 'ports.env'), 'PORT_RPC=9999');
+					}, 800);
+					setTimeout(kill, 3000);
+				},
+			});
+
+			expect(result.stdout).toContain('port=8545');
+			expect(result.stdout).toContain('ports.env changed, reloading...');
+			expect(result.stdout).toContain('port=9999');
+		});
+
+		it('XWATCH-002: -w restarts when a missing extra file (and its folder) is created', async () => {
+			const pkg = path.join(tmpDir, 'pkg');
+			createEnvFile(pkg, '.env', DECL);
+			createEnvFile(tmpDir, 'dev/ports.env', 'PORT_RPC=8545');
+
+			const result = await runWatchCli(['echo', 'port=@@PORT_RPC'], {
+				cwd: pkg,
+				timeoutMs: 5000,
+				onStart: (_modify, kill) => {
+					setTimeout(() => {
+						fs.mkdirSync(path.join(tmpDir, '.localup'));
+						fs.writeFileSync(path.join(tmpDir, '.localup', 'env'), 'PORT_RPC=29280');
+					}, 800);
+					setTimeout(() => {
+						fs.writeFileSync(path.join(tmpDir, '.localup', 'env'), 'PORT_RPC=29281');
+					}, 2000);
+					setTimeout(kill, 4000);
+				},
+			});
+
+			expect(result.stdout).toContain('port=8545');
+			expect(result.stdout).toContain('port=29280');
+			expect(result.stdout).toContain('port=29281');
+		});
+
+		it('XWATCH-003: -w restarts when an extra file is removed', async () => {
+			const pkg = path.join(tmpDir, 'pkg');
+			createEnvFile(pkg, '.env', DECL);
+			createEnvFile(tmpDir, 'dev/ports.env', 'PORT_RPC=8545');
+			createEnvFile(tmpDir, '.localup/env', 'PORT_RPC=29280');
+
+			const result = await runWatchCli(['echo', 'port=@@PORT_RPC'], {
+				cwd: pkg,
+				timeoutMs: 4000,
+				onStart: (_modify, kill) => {
+					setTimeout(() => {
+						fs.rmSync(path.join(tmpDir, '.localup'), {recursive: true, force: true});
+					}, 800);
+					setTimeout(kill, 3000);
+				},
+			});
+
+			expect(result.stdout).toContain('port=29280');
+			expect(result.stdout).toContain('port=8545');
 		});
 	});
 });

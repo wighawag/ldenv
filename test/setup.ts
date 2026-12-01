@@ -37,7 +37,7 @@ export function setupTestEnv() {
 // Helper to create temporary .env files
 export function createEnvFile(dir: string, filename: string, content: string): string {
 	const filepath = path.join(dir, filename);
-	fs.mkdirSync(dir, {recursive: true});
+	fs.mkdirSync(path.dirname(filepath), {recursive: true});
 	fs.writeFileSync(filepath, content);
 	return filepath;
 }
@@ -91,6 +91,11 @@ export function cleanupTempDir(dir: string): void {
 	fs.rmSync(dir, {recursive: true, force: true});
 }
 
+// Absolute path of the built CLI
+export function getCliPath(): string {
+	return path.resolve(__dirname, '../dist/cli.cjs');
+}
+
 // Helper to get fixture path
 export function getFixturePath(fixtureName: string): string {
 	return path.join(__dirname, 'fixtures', fixtureName);
@@ -110,14 +115,17 @@ export function runWatchCli(
 		cwd?: string;
 		env?: Record<string, string>;
 		timeoutMs?: number;
-		onStart?: (modifyEnvFile: (filename: string, content: string) => void, kill: () => void) => void;
+		onStart?: (
+			modifyEnvFile: (filename: string, content: string) => void,
+			kill: () => void,
+		) => void;
 	},
 ): Promise<WatchCliResult> {
 	return new Promise((resolve) => {
 		const cliPath = path.resolve(__dirname, '../dist/cli.cjs');
 		const timeoutMs = options.timeoutMs ?? 3000;
 		const cwd = options.cwd || process.cwd();
-		
+
 		const proc = spawn('node', [cliPath, '-w', ...args], {
 			cwd,
 			env: {...process.env, ...options.env},
