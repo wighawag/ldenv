@@ -1,6 +1,6 @@
 # ldenv acceptance suite
 
-Out-of-process tests of the `ldenv` command: each case writes `.env` files in a temp folder, runs ldenv as a process and checks stdout, stderr, the exit code or signal, the argv and environment the command received, signals, and watch restarts. The suite imports no ldenv code. It is the parity gate for the native (Rust) port. Each case refers to a section of [`docs/cli-spec.md`](../docs/cli-spec.md); a case tagged `[Qn]` checks the current behaviour behind an open question of the spec.
+Out-of-process tests of the `ldenv` command: each case writes `.env` files in a temp folder, runs ldenv as a process and checks stdout, stderr, the exit code or signal, the argv and environment the command received, signals, and watch restarts. The suite imports no ldenv code. It is the parity gate for the native (Rust) port. Each case refers to a section of [`spec/cli-spec.md`](../spec/cli-spec.md); a case tagged `[Qn]` checks the current behaviour behind an open question of the spec.
 
 ## Run
 
