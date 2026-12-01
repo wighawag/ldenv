@@ -257,14 +257,17 @@ function _loadEnvInternal(config?: Config): LoadEnvResult {
 	// A key present in the process env wins, even when empty (dotenv-expand 12 only
 	// lets a non-empty process value win, and would then overwrite it): keep such keys
 	// out of the expansion and put the process values back after it.
+	// A declared ENV_EXTRA_FILES is not expanded: it is replaced by its resolved paths below.
 	const parsed: Record<string, string> = Object.fromEntries(
-		[...merged].filter(([key]) => !hasOwn(process.env, key)),
+		[...merged].filter(
+			([key]) => !hasOwn(process.env, key) && !(extraFilesDeclared && key === EXTRA_FILES_VAR),
+		),
 	);
 
 	expand({parsed});
 
 	for (const key of merged.keys()) {
-		env[key] = hasOwn(parsed, key) ? parsed[key] : (process.env[key] as string);
+		env[key] = hasOwn(parsed, key) ? parsed[key] : (process.env[key] ?? '');
 	}
 
 	// The child (and a nested ldenv in another folder) gets the resolved absolute paths.

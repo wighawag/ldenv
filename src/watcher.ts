@@ -134,11 +134,12 @@ export class EnvFileWatcher {
 /**
  * Watches one file by path with a non-recursive fs.watch on its folder, or, while that
  * folder does not exist, on its nearest existing ancestor (re-armed as folders appear
- * or disappear). Non-recursive, so a busy folder beside the file costs nothing.
+ * or disappear). When the folder exists, its parent is watched too (for that folder's
+ * name only), so a folder deleted and recreated at the same path is followed: fs.watch
+ * follows the old folder on Linux. Non-recursive, so a busy folder costs little.
  */
 class ExtraFileWatch {
-	private watcher: fs.FSWatcher | undefined;
-	private watchedDir: string | undefined;
+	private watchers: fs.FSWatcher[] = [];
 	private closed = false;
 
 	constructor(
@@ -148,62 +149,109 @@ class ExtraFileWatch {
 		this.arm();
 	}
 
+	private closeWatchers(): void {
+		for (const w of this.watchers) {
+			w.close();
+		}
+		this.watchers = [];
+	}
+
+	private watchDir(dir: string, listener: (filename: string | undefined) => void): boolean {
+		try {
+			const w = fs.watch(dir, {persistent: true}, (_event, filename) => {
+				listener(filename == null ? undefined : filename.toString());
+			});
+			w.on('error', () => {
+				// typically the watched folder was removed: re-arm from what exists
+				setTimeout(() => this.rearm(true), 50);
+			});
+			this.watchers.push(w);
+			return true;
+		} catch {
+			return false;
+		}
+	}
+
+	private rearm(changed: boolean): void {
+		if (this.closed) return;
+		this.arm();
+		if (changed) this.onChange();
+	}
+
 	private arm(): void {
 		if (this.closed) return;
-		this.watcher?.close();
-		this.watcher = undefined;
+		this.closeWatchers();
 
 		const fileDir = path.dirname(this.filePath);
+		const fileName = path.basename(this.filePath);
 		let dir = fileDir;
-		let child = path.basename(this.filePath);
+		let child = fileName;
 		while (!isDirectory(dir)) {
 			const parent = path.dirname(dir);
 			if (parent === dir) return; // no existing ancestor: nothing to watch
 			child = path.basename(dir);
 			dir = parent;
 		}
-		this.watchedDir = dir;
+		const inode = inodeOf(dir);
 
-		try {
-			this.watcher = fs.watch(dir, {persistent: true}, (_event, filename) => {
-				if (!isDirectory(dir)) {
-					// the watched folder itself went away: watch from a remaining ancestor
-					this.arm();
-					if (dir === fileDir) this.onChange();
+		if (dir === fileDir) {
+			// the file's own folder exists: any event about the file is a change
+			const ok = this.watchDir(dir, (name) => {
+				if (inodeOf(dir) !== inode) {
+					this.rearm(true); // the folder went away or was replaced
 					return;
 				}
-				const name = filename == null ? undefined : filename.toString();
-				if (name !== undefined && name !== child) return;
-				if (dir === fileDir) {
-					this.onChange();
-				} else if (isDirectory(path.join(dir, child))) {
-					// a missing folder on the way appeared
-					this.arm();
-					if (fs.existsSync(this.filePath)) {
-						this.onChange();
+				if (name === undefined || name === fileName) this.onChange();
+			});
+			if (!ok) return;
+			const parent = path.dirname(dir);
+			if (parent !== dir) {
+				const dirName = path.basename(dir);
+				this.watchDir(parent, (name) => {
+					// the folder itself was removed, created or renamed (its inode number
+					// may be reused at once, so do not rely on it here)
+					if (name === undefined || name === dirName) {
+						this.rearm(true);
 					}
+				});
+			}
+		} else {
+			// wait for the missing folder on the way to appear
+			const ok = this.watchDir(dir, (name) => {
+				if (inodeOf(dir) !== inode) {
+					this.rearm(fs.existsSync(this.filePath));
+					return;
+				}
+				if ((name === undefined || name === child) && isDirectory(path.join(dir, child))) {
+					this.rearm(fs.existsSync(this.filePath));
 				}
 			});
-			this.watcher.on('error', () => {
-				// typically the watched folder was removed
-				setTimeout(() => this.arm(), 50);
-				this.onChange();
-			});
-		} catch {
-			return;
+			if (!ok) return;
+			// the folder may have appeared between the check and the watch
+			if (isDirectory(path.join(dir, child))) {
+				this.rearm(fs.existsSync(this.filePath));
+				return;
+			}
 		}
 
-		// the folder may have appeared between the check and the watch
-		if (this.watchedDir !== fileDir && isDirectory(path.join(dir, child))) {
-			this.arm();
-			if (fs.existsSync(this.filePath)) this.onChange();
+		// the folder may have been replaced between the check and the watch
+		if (inodeOf(dir) !== inode) {
+			this.rearm(true);
 		}
 	}
 
 	close(): void {
 		this.closed = true;
-		this.watcher?.close();
-		this.watcher = undefined;
+		this.closeWatchers();
+	}
+}
+
+function inodeOf(p: string): number | undefined {
+	try {
+		const stat = fs.statSync(p);
+		return stat.isDirectory() ? stat.ino : undefined;
+	} catch {
+		return undefined;
 	}
 }
 

@@ -181,7 +181,9 @@ Without `ENV_EXTRA_FILES`, ldenv reads nothing outside the command's folder (unl
 
 Because the module also uses [dotenv-expand](https://github.com/motdotla/dotenv-expand) (version 12) it expand variables out of the box (`$X`, `${X}`, `${X:-default}`, `${X-default}`, `${X:+alternate}`, `${X+alternate}`). To learn more about the syntax, check out their docs.
 
-Expansion is progressive: a reference sees the process environment, the keys of the `ENV_EXTRA_FILES` files, and the keys defined EARLIER, in the order of their first appearance across the files (`.env` first, then `.env.local`, and so on). ldenv puts the keys of the extra files first, so `${PORT_RPC}` in `.env` resolves to the extra files' value even when `.env` defines `PORT_RPC` itself, later. A key defined only in a later position (for example only in `.env.<mode>`, referenced from `.env`) is not seen: it expands to the default, or to an empty string.
+Expansion is progressive: a reference sees the process environment, the keys of the `ENV_EXTRA_FILES` files, and the keys defined EARLIER, in the order of their first appearance across the files (`.env` first, then `.env.local`, and so on). ldenv puts the keys of the extra files first, so `${PORT_RPC}` in `.env` resolves to the extra files' value even when `.env` defines `PORT_RPC` itself, later. A key defined only in a later position (for example only in `.env.<mode>`, referenced from `.env`) is not seen: it expands to the default, or to an empty string. The flip side: a key that an extra file defines is expanded first, whichever file gives its final value, so a reference in its value (for example `PORT_RPC=${BASE}` in `.env.local`) only sees the process environment and the earlier extra-file keys.
+
+`ENV_EXTRA_FILES` is only honoured where `ENV_ROOT_FOLDER` is: in the process environment and in the command folder's `.env` and `.env.local`. Declared anywhere else (a `.env.<mode>`, a parent folder's `.env`), it is an ordinary variable.
 
 A process environment value is used as is: it is never expanded. A variable name containing `-` cannot be referenced (`${A-B}` means `A`, defaulting to `B`).
 

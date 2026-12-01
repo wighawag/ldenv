@@ -243,6 +243,16 @@ describe('ENV_EXTRA_FILES', () => {
 			]);
 		});
 
+		it('EXTRA-029: a declared ENV_EXTRA_FILES is not expanded', () => {
+			createEnvFile(pkg, '.env', 'DIR=dev\nENV_EXTRA_FILES=../$DIR/ports.env');
+			createEnvFile(root, 'dev/ports.env', 'PORT_RPC=8545');
+
+			const env = loadEnv();
+
+			expect(env.PORT_RPC).toBeUndefined();
+			expect(env.ENV_EXTRA_FILES).toBe(path.join(root, '$DIR', 'ports.env'));
+		});
+
 		it('EXTRA-028: without a declaration nothing outside the folder is read', () => {
 			createEnvFile(pkg, '.env', 'KEY=value');
 			createEnvFile(root, '.env', 'PARENT=1');

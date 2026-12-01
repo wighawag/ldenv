@@ -834,6 +834,54 @@ describe('CLI Integration', () => {
 			expect(result.stdout).toContain('port=29281');
 		});
 
+		it('XWATCH-004: -w keeps watching when the folder of an extra file is replaced', async () => {
+			const pkg = path.join(tmpDir, 'pkg');
+			createEnvFile(pkg, '.env', DECL);
+			createEnvFile(tmpDir, 'dev/ports.env', 'PORT_RPC=8545');
+			createEnvFile(tmpDir, '.localup/env', 'PORT_RPC=29280');
+
+			const result = await runWatchCli(['echo', 'port=@@PORT_RPC'], {
+				cwd: pkg,
+				timeoutMs: 5000,
+				onStart: (_modify, kill) => {
+					setTimeout(() => {
+						fs.rmSync(path.join(tmpDir, '.localup'), {recursive: true, force: true});
+						fs.mkdirSync(path.join(tmpDir, '.localup'));
+						fs.writeFileSync(path.join(tmpDir, '.localup', 'env'), 'PORT_RPC=29281');
+					}, 800);
+					setTimeout(() => {
+						fs.writeFileSync(path.join(tmpDir, '.localup', 'env'), 'PORT_RPC=29282');
+					}, 2000);
+					setTimeout(kill, 4000);
+				},
+			});
+
+			expect(result.stdout).toContain('port=29280');
+			expect(result.stdout).toContain('port=29281');
+			expect(result.stdout).toContain('port=29282');
+		});
+
+		it('XWATCH-005: -w restarts when a missing extra file is created in an existing folder', async () => {
+			const pkg = path.join(tmpDir, 'pkg');
+			createEnvFile(pkg, '.env', DECL);
+			createEnvFile(tmpDir, 'dev/ports.env', 'PORT_RPC=8545');
+			fs.mkdirSync(path.join(tmpDir, '.localup'));
+
+			const result = await runWatchCli(['echo', 'port=@@PORT_RPC'], {
+				cwd: pkg,
+				timeoutMs: 4000,
+				onStart: (_modify, kill) => {
+					setTimeout(() => {
+						fs.writeFileSync(path.join(tmpDir, '.localup', 'env'), 'PORT_RPC=29280');
+					}, 800);
+					setTimeout(kill, 3000);
+				},
+			});
+
+			expect(result.stdout).toContain('port=8545');
+			expect(result.stdout).toContain('port=29280');
+		});
+
 		it('XWATCH-003: -w restarts when an extra file is removed', async () => {
 			const pkg = path.join(tmpDir, 'pkg');
 			createEnvFile(pkg, '.env', DECL);
