@@ -1,0 +1,10 @@
+[package]
+name = "ldenv-difftest"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Differential testing helper: runs ldenv's parser and expansion on JSON cases from stdin"
+
+[dependencies]
+ldenv = { path = "../ldenv" }
+serde_json = { version = "1", features = ["preserve_order"] }

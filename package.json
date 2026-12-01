@@ -44,6 +44,7 @@
     "gen-docs": "typedoc --out docs src",
     "serve-docs": "ipfs-emulator --only -d docs -p 8080",
     "try:greetings": "cd examples/greetings; node ../../dist/cli.cjs",
-    "test:acceptance": "pnpm --filter ldenv-acceptance test"
+    "test:acceptance": "pnpm --filter ldenv-acceptance test",
+    "test:difftest": "cargo build -q -p ldenv-difftest && node difftest/run.mjs"
   }
 }

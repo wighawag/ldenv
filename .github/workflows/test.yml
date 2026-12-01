@@ -1,0 +1,31 @@
+name: test
+
+on:
+  push:
+    branches: [main, rust-port]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # the library's unit tests and the old CLI integration tests
+      - run: pnpm test
+      # the acceptance suite, against the TypeScript CLI
+      - run: pnpm test:acceptance
+      # rust-toolchain.toml (stable, rustfmt, clippy) is installed on first use
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      # parser and expansion against dotenv + dotenv-expand, fixed seed
+      - run: pnpm test:difftest

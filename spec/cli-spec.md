@@ -144,7 +144,7 @@ Each value, in key order, is expanded against `{...already expanded keys, ...pro
 - the replacement uses JavaScript `String.replace(string, string)`: it replaces the FIRST occurrence of the matched text (not necessarily at the match position) and interprets `$$`, `$&`, `` $` ``, `$'` in the substituted value;
 - finally every `\$` becomes `$`.
 
-The exact algorithm is in `node_modules/dotenv-expand/lib/main.js`; the Rust port reimplements it and the differential tests (`difftest/`) compare both on random inputs.
+Some inputs make it loop forever **[Q29]**. The exact algorithm is in `node_modules/dotenv-expand/lib/main.js`; the Rust port reimplements it and the differential tests (`difftest/`) compare both on random inputs.
 
 ### 4.3 What the command receives
 
@@ -281,4 +281,6 @@ Each question has a recommendation; "accept all recommendations" is a valid answ
 - **Q24** (1.2) Windows: no exec, so the binary spawns and waits; `cross-spawn` resolves `.cmd` shims (`ldenv pnpm ...`) and the port must too. Is Windows a target (purgatory ships `purgatory-windows-x64`)? Recommendation: yes, same platform list as purgatory.
 - **Q25** (resolved, no question) `MODE=foo` in `.env` does not select `.env.foo` (only the process env does). Kept.
 - **Q26** (2.4, 4.3) The mode var is set after expansion, so `${MODE}` in a file does not see `-m prod` (only a `MODE` from the process env). The library does the same and must stay consistent with the CLI. Recommendation: keep (parity); changing it means changing the library too.
+- **Q28** (3.3, 4.2) Names of `Object.prototype` members leak in: a key or a reference named `constructor`, `toString`, `valueOf`, `hasOwnProperty`, `isPrototypeOf` crashes ldenv with a Node TypeError; `${toString:-d}` expands to `[object Undefined]`, `${__proto__}` to `[object Object]`; a `__proto__=x` line is dropped. Recommendation: the port treats all of them as ordinary names (no crash, `${toString}` is whatever `toString` is set to); the differential tests exclude these names.
+- **Q29** (4.2) dotenv-expand never terminates (loops until Node runs out of memory) when a substituted value holds an escaped reference before a real one: with `A=\${A}$` in the process env, `K=${A}${A}` grows forever, because `String.replace` replaces the first TEXTUAL occurrence of `${A}`, the escaped one. The port must stop somewhere. Recommendation: after 1000 replacements (or 1 MB) in one value, fail with `ldenv: the expansion of K does not terminate` (exit 1). The differential tests skip such cases (and `--verify-skipped` checks that JavaScript indeed does not finish them).
 - **Q27** (3.1) An unreadable `.env` (permissions) crashes with a Node stack trace. Recommendation: print `ldenv: cannot read <path>: <reason>` and exit 1.

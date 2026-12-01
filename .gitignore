@@ -10,3 +10,6 @@ tmp/
 plans/
 # test fixtures need their .local files
 !test/fixtures/**/*.local
+
+# cargo
+target/

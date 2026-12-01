@@ -1,0 +1,12 @@
+[package]
+name = "ldenv"
+version = "0.7.0"
+edition = "2024"
+description = "Load .env files by mode and run a command with them"
+license = "MIT"
+repository = "https://github.com/wighawag/ldenv"
+homepage = "https://github.com/wighawag/ldenv#readme"
+
+[dependencies]
+indexmap = "2"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl"] }
