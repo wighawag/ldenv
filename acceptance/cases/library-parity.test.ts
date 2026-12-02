@@ -7,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {REPO_ROOT, envOf, sandbox} from '../harness/ldenv.js';
+import {REPO_ROOT, probeOf, sandbox} from '../harness/ldenv.js';
 
 const FIXTURES = path.join(REPO_ROOT, 'test', 'fixtures');
 const LIBRARY = path.join(REPO_ROOT, 'dist', 'index.cjs');
@@ -40,15 +40,21 @@ describe('CLI == library on the repo fixtures', () => {
 			it(`LIB-001 ${dir} (mode: ${mode ?? 'none'})`, async () => {
 				const s = sandbox();
 				const env = s.env({});
-				const cli = await envOf(s, mode ? ['-m', mode] : [], {cwd: abs});
+				const r = await s.run([...(mode ? ['-m', mode] : []), 'probe'], {cwd: abs});
 				const script =
 					`const {loadEnv} = require(${JSON.stringify(LIBRARY)});\n` +
-					`loadEnv(${mode ? JSON.stringify({mode}) : ''});\n` +
+					`try { loadEnv(${mode ? JSON.stringify({mode}) : ''}); }\n` +
+					`catch (e) { process.stdout.write(JSON.stringify({error: e.message})); process.exit(0); }\n` +
 					`process.stdout.write(JSON.stringify(process.env));\n`;
 				const lib = JSON.parse(
 					execFileSync(process.execPath, ['-e', script], {cwd: abs, env}).toString(),
 				);
-				expect(cli).toEqual(lib);
+				if (r.code !== 0) {
+					expect(r.stderr).toBe(`ldenv: ${lib.error}\n`);
+				} else {
+					expect(lib.error).toBeUndefined();
+					expect(probeOf(r).env).toEqual(lib);
+				}
 			});
 		}
 	}

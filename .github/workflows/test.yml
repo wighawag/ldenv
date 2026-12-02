@@ -7,7 +7,11 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -18,14 +22,22 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # the JavaScript library and its unit tests
       - run: pnpm build
-      # the library's unit tests and the old CLI integration tests
       - run: pnpm test
-      # the acceptance suite, against the TypeScript CLI
-      - run: pnpm test:acceptance
-      # rust-toolchain.toml (stable, rustfmt, clippy) is installed on first use
+      # the native binary (rust-toolchain.toml: stable, rustfmt, clippy)
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
-      # parser and expansion against dotenv + dotenv-expand, fixed seed
+      - run: cargo build --release -p ldenv
+      # the acceptance suite, against target/release/ldenv
+      - run: pnpm test:acceptance
+      # Rust against the JavaScript library, fixed seed
       - run: pnpm test:difftest
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: cargo build -p ldenv
+      - run: cargo test -p ldenv --lib

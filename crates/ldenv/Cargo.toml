@@ -1,12 +1,27 @@
 [package]
 name = "ldenv"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 description = "Load .env files by mode and run a command with them"
 license = "MIT"
 repository = "https://github.com/wighawag/ldenv"
 homepage = "https://github.com/wighawag/ldenv#readme"
 
+[[bin]]
+name = "ldenv"
+path = "src/main.rs"
+
 [dependencies]
-indexmap = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-perl"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+signal-hook = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Console", "Win32_Foundation", "Win32_System_Threading"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -77,20 +77,20 @@ describe('ENV_EXTRA_FILES: references (spec 4.1)', () => {
 		expect(env.PORT_RPC).toBe('fromextra');
 	});
 
-	it('EXTRA-016 the extra keys are seeded in list order', async () => {
+	it('EXTRA-016 references between extra files see the final values', async () => {
 		const s = sandbox();
 		pkg(s);
 		s.write('dev/ports.env', 'A=${B:-none}');
 		s.write('.localup/env', 'B=b');
-		expect((await envOf(s, [], {cwd: 'pkg'})).A).toBe('none');
+		expect((await envOf(s, [], {cwd: 'pkg'})).A).toBe('b');
 	});
 
-	it('EXTRA-017 a key an extra file defines is expanded first, whatever file gives its value', async () => {
+	it('EXTRA-017 a reference in any file sees the final value of a key', async () => {
 		const s = sandbox();
 		pkg(s, `${DECL}\nBASE=base`);
 		s.write('dev/ports.env', 'PORT=x');
 		s.write('pkg/.env.local', 'PORT=${BASE:-nobase}');
-		expect((await envOf(s, [], {cwd: 'pkg'})).PORT).toBe('nobase');
+		expect((await envOf(s, [], {cwd: 'pkg'})).PORT).toBe('base');
 	});
 });
 
@@ -164,23 +164,37 @@ describe('ENV_EXTRA_FILES: declaration and files (spec 3.4)', () => {
 		expect('ENV_EXTRA_FILES' in env).toBe(false);
 	});
 
-	it('EXTRA-040 declared in a .env.<mode> it is an ordinary variable', async () => {
+	it('EXTRA-040 declared in a .env.<mode> it is ignored', async () => {
 		const s = sandbox();
 		s.write('pkg/.env.m', 'ENV_EXTRA_FILES=x.env');
 		s.write('pkg/x.env', 'X=1');
 		const env = await envOf(s, ['-m', 'm'], {cwd: 'pkg'});
 		expect('X' in env).toBe(false);
-		expect(env.ENV_EXTRA_FILES).toBe('x.env');
+		expect('ENV_EXTRA_FILES' in env).toBe(false);
 	});
 
-	it('EXTRA-041 declared in a parent .env it is an ordinary variable', async () => {
+	it('EXTRA-041 declared in an override folder: that folder extra files, relative to it', async () => {
 		const s = sandbox();
-		s.write('.env', 'ENV_EXTRA_FILES=x.env');
-		s.write('x.env', 'X=1');
-		s.mkdir('pkg');
-		const env = await envOf(s, [], {cwd: 'pkg', env: {ENV_ROOT_FOLDER: '..'}});
-		expect('X' in env).toBe(false);
-		expect(env.ENV_EXTRA_FILES).toBe('x.env');
+		s.write('.env', 'ENV_EXTRA_FILES=dev/x.env');
+		s.write('dev/x.env', 'X=root-extra');
+		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..\nENV_EXTRA_FILES=own.env\nX=pkg');
+		s.write('pkg/own.env', 'Y=own');
+		const env = await envOf(s, [], {cwd: 'pkg'});
+		expect(env.X).toBe('root-extra');
+		expect(env.Y).toBe('own');
+		expect(env.ENV_EXTRA_FILES).toBe([s.path('pkg/own.env'), s.path('dev/x.env')].join(','));
+	});
+
+	it('EXTRA-044 an exported ENV_EXTRA_FILES does not replace the inner package own', async () => {
+		const s = sandbox();
+		s.write('.env', 'ENV_EXTRA_FILES=dev/x.env');
+		s.write('dev/x.env', 'X=root-extra');
+		s.write('pkg/.env', 'ENV_EXTRA_FILES=own.env');
+		s.write('pkg/own.env', 'Y=own');
+		const r = await s.run(['-P', 'sh', '-c', 'cd pkg && ldenv probe']);
+		const env = probeOf(r).env;
+		expect(env.X).toBe('root-extra');
+		expect(env.Y).toBe('own');
 	});
 
 	it('EXTRA-042 an extra path that is a folder is ignored', async () => {
@@ -214,7 +228,7 @@ describe('ENV_EXTRA_FILES: CLI (spec 3.4, 3.5)', () => {
 		s.write('a/b/other/.env', 'OTHER=1');
 		s.write('dev/ports.env', 'PORT_RPC=8545');
 		const other = s.path('a/b/other');
-		// -P: the outer ldenv must not substitute the inner command's @@
+		// -P: the outer ldenv must not substitute the inner command @@
 		const r = await s.run(['-P', 'sh', '-c', `cd "${other}" && ldenv probe @@PORT_RPC @@OTHER`], {
 			cwd: 'pkg',
 		});
@@ -244,7 +258,7 @@ describe('ENV_EXTRA_FILES: watch (spec 9.2)', () => {
 		await w.waitFor('port=8545\n');
 		s.write('dev/ports.env', 'PORT_RPC=9999');
 		await w.waitFor('port=9999\n');
-		expect(w.stdout).toContain('[ldenv] ports.env changed, reloading...\n');
+		expect(w.stderr).toBe(`ldenv: ${s.path('dev/ports.env')} changed, restarting\n`);
 	});
 
 	it('XWATCH-002 a missing extra file (and its folder) created later', async () => {

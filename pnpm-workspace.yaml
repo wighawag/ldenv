@@ -1,5 +1,5 @@
 packages:
   - 'acceptance'
 allowBuilds:
-  '@parcel/watcher': true
   esbuild: true
+  '@parcel/watcher': false

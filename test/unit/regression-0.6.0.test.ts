@@ -5,9 +5,10 @@ import {loadEnvWithInfo} from '../../src/index';
 import {loadEnvWithInfo as loadEnvWithInfo060} from 'ldenv-0.6.0';
 import {getFixturePath} from '../setup';
 
-// Regression guard for the dotenv-expand 10 -> 12 bump (ldenv 0.7.0).
-// With no ENV_EXTRA_FILES, every value ldenv resolves, and every value it leaves
-// in process.env, must be byte-identical to what ldenv 0.6.0 (dotenv-expand 10) gives.
+// Regression guard: with no ENV_EXTRA_FILES and no folder declaration, every value
+// ldenv resolves, and every value it leaves in process.env, must be byte-identical to
+// what ldenv 0.6.0 gives (0.7 changed the expansion library, 0.8 the expansion rules).
+// (test/fixtures/root-folder uses ENV_ROOT_FOLDER, an error since 0.8.)
 //
 // test/fixtures/jolly-roger-main holds every .env* file of jolly-roger `main`
 // at 2b9971bc89bb034d65e72034ddc0992289ed309a, copied verbatim.
@@ -21,7 +22,7 @@ type Snapshot = {
 	mode: string | undefined;
 };
 
-const CLEARED = ['MODE', 'MODE_ENV', 'ENV_ROOT_FOLDER', 'ENV_EXTRA_FILES'];
+const CLEARED = ['MODE', 'MODE_ENV', 'ENV_ROOT_FOLDER', 'ENV_EXTRA_FILES', 'LDENV_CONTEXT'];
 
 function snapshot(dir: string, mode: string | undefined, loader: Loader): Snapshot {
 	const savedEnv = {...process.env};
@@ -35,7 +36,8 @@ function snapshot(dir: string, mode: string | undefined, loader: Loader): Snapsh
 		const result = loader(mode ? {mode} : undefined);
 		const processEnv: Record<string, string | undefined> = {};
 		for (const key of Object.keys(process.env)) {
-			if (!before.has(key) || key in result.env) {
+			// LDENV_CONTEXT is new in 0.8 (the chain marker)
+			if (key !== 'LDENV_CONTEXT' && (!before.has(key) || key in result.env)) {
 				processEnv[key] = process.env[key];
 			}
 		}
@@ -76,7 +78,6 @@ const dirs = [
 	'mode-env',
 	'nested',
 	'nested/child',
-	'root-folder',
 ];
 
 describe('regression: identical to ldenv 0.6.0 without ENV_EXTRA_FILES', () => {

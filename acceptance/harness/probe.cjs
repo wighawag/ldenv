@@ -13,7 +13,13 @@ function environment() {
 		for (const entry of fs.readFileSync('/proc/self/environ', 'utf8').split('\0')) {
 			if (!entry) continue;
 			const i = entry.indexOf('=');
-			env[entry.slice(0, i)] = entry.slice(i + 1);
+			// defineProperty: a plain assignment of __proto__ would not create a key
+			Object.defineProperty(env, entry.slice(0, i), {
+				value: entry.slice(i + 1),
+				enumerable: true,
+				writable: true,
+				configurable: true,
+			});
 		}
 		return env;
 	} catch {

@@ -1,20 +1,19 @@
-// Spec section 4: merge order and dotenv-expand 12 expansion, seen through the CLI.
-// The differential tests (difftest/) cover the same algorithm on random inputs.
+// Spec section 4: expansion of ${X} in files, order-independent.
 import {describe, expect, it} from 'vitest';
 import {envOf, sandbox} from '../harness/ldenv.js';
 
 async function expanded(
 	files: Record<string, string>,
 	keys: string[],
-	opts: {args?: string[]; env?: Record<string, string>} = {},
+	opts: {args?: string[]; env?: Record<string, string>; cwd?: string} = {},
 ) {
 	const s = sandbox();
 	for (const [name, content] of Object.entries(files)) s.write(name, content);
-	const env = await envOf(s, opts.args ?? [], {env: opts.env});
+	const env = await envOf(s, opts.args ?? [], {env: opts.env, cwd: opts.cwd});
 	return Object.fromEntries(keys.map((k) => [k, k in env ? env[k] : null]));
 }
 
-describe('expansion (spec 4.2)', () => {
+describe('expansion (spec 4)', () => {
 	it('LE-020/021/024 $VAR, ${VAR} and chains', async () => {
 		expect(
 			await expanded({'.env': 'BASE=https://x.com\nAPI=$BASE/api\nFULL=${API}/v1\nNEXT=${FULL}!'}, [
@@ -29,13 +28,19 @@ describe('expansion (spec 4.2)', () => {
 		});
 	});
 
-	it('LE-022 \\$ escapes a dollar', async () => {
+	it('LE-022 \\$ is a literal dollar; a $ not followed by a name is literal', async () => {
 		expect(
-			await expanded({'.env': 'KEY=123\nA=test$foo\nB=test\\$foo\nC=test$KEY'}, ['A', 'B', 'C']),
+			await expanded({'.env': 'KEY=123\nA=test$foo\nB=test\\$foo\nC=test$KEY\nD=a$ b$-c$'}, [
+				'A',
+				'B',
+				'C',
+				'D',
+			]),
 		).toEqual({
 			A: 'test',
 			B: 'test$foo',
 			C: 'test123',
+			D: 'a$ b$-c$',
 		});
 	});
 
@@ -61,7 +66,7 @@ describe('expansion (spec 4.2)', () => {
 						'I=${SET+alt}',
 						'J=${NOPE+alt}',
 						'K=${NOPE:-a:-b}',
-						'L=${NOPE:-$SET}',
+						'L=${NOPE:-$SET-${SET}}',
 					].join('\n'),
 				},
 				['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'],
@@ -71,33 +76,31 @@ describe('expansion (spec 4.2)', () => {
 			B: 'd',
 			C: 'd',
 			D: 'v',
-			E: 'd',
+			E: '',
 			F: 'd',
 			G: 'alt',
 			H: '',
 			I: 'alt',
 			J: '',
 			K: 'a:-b',
-			L: 'v',
+			L: 'v-v',
 		});
 	});
 
-	it('EXP-002 progressive: a key defined later is not seen', async () => {
-		expect(
-			await expanded({'.env': 'A=${B:-none}\nB=b', '.env.m': 'C=c'}, ['A'], {args: ['-m', 'm']}),
-		).toEqual({A: 'none'});
+	it('EXP-002 order-independent: a key defined later, or in a later file, is seen', async () => {
+		expect(await expanded({'.env': 'A=${B:-none}\nB=b'}, ['A'])).toEqual({A: 'b'});
 		expect(
 			await expanded({'.env': 'A=${C:-none}', '.env.m': 'C=c'}, ['A', 'C'], {args: ['-m', 'm']}),
-		).toEqual({A: 'none', C: 'c'});
+		).toEqual({A: 'c', C: 'c'});
 	});
 
-	it('EXP-003 a key keeps the position of its first appearance, with its final value', async () => {
+	it('EXP-003 a reference sees the FINAL value of the key', async () => {
 		expect(await expanded({'.env': 'A=env\nREF=${A}', '.env.local': 'A=local'}, ['REF'])).toEqual({
 			REF: 'local',
 		});
 	});
 
-	it('EXTRA-033 a reference sees the process value, even empty', async () => {
+	it('EXTRA-033 a reference sees the environment value, even empty', async () => {
 		expect(
 			await expanded({'.env': 'P=file\nE=file\nA=${P}\nB=${E:-dflt}'}, ['A', 'B', 'P', 'E'], {
 				env: {P: 'proc', E: ''},
@@ -105,40 +108,46 @@ describe('expansion (spec 4.2)', () => {
 		).toEqual({A: 'proc', B: 'dflt', P: 'proc', E: ''});
 	});
 
-	it('EXP-004 process variables not in the files can be referenced', async () => {
+	it('EXP-004 environment variables not in the files can be referenced', async () => {
 		expect(await expanded({'.env': 'A=${HOME_X}/x'}, ['A'], {env: {HOME_X: '/h'}})).toEqual({
 			A: '/h/x',
 		});
 	});
 
-	it('EXP-005 a self reference expands to empty', async () => {
-		expect(await expanded({'.env': 'A=x${A}y'}, ['A'])).toEqual({A: 'xy'});
-	});
-
-	it('EXP-006 a substituted value is expanded again', async () => {
-		expect(await expanded({'.env': "A='$B'\nB=b\nC=${A}"}, ['A', 'C'])).toEqual({A: '', C: ''});
-		expect(await expanded({'.env': "B=b\nA='$B'\nC=${A}"}, ['A', 'C'])).toEqual({A: 'b', C: 'b'});
-	});
-
-	it('EXP-007 JS replace patterns: $$ in a substituted value becomes $', async () => {
-		// then the result is scanned again: `$y` is a reference (empty), `$-` is not
-		expect(await expanded({'.env': "A='x\\$\\$-y'\nC=${A}"}, ['A', 'C'])).toEqual({
-			A: 'x$$-y',
-			C: 'x$-y',
+	it('EXP-005 a self reference extends the lower value', async () => {
+		expect(await expanded({'.env': 'P=/a', '.env.local': 'P=${P}:/b'}, ['P'])).toEqual({
+			P: '/a:/b',
 		});
-		expect(await expanded({'.env': "A='x\\$\\$y'\nC=${A}"}, ['A', 'C'])).toEqual({
-			A: 'x$$y',
-			C: 'x',
-		});
-	});
-
-	it('EXP-008 the split(null) quirk: ${AnullB} is ${A-B}', async () => {
+		expect(await expanded({'.env': 'P=x${P}y'}, ['P'])).toEqual({P: 'xy'});
 		expect(
-			await expanded({'.env': 'X=${NOPEnullfallback}\nY=${SETnullz}\nSET=s'}, ['X', 'Y']),
-		).toEqual({
-			X: 'fallback',
-			Y: 'z',
-		});
+			await expanded({'.env': 'P=/a', '.env.m': 'P=$P:/m'}, ['P'], {args: ['-m', 'm']}),
+		).toEqual({P: '/a:/m'});
+	});
+
+	it('EXP-006 a cycle is an error', async () => {
+		const s = sandbox();
+		s.write('.env', 'A=${B}\nB=${A}');
+		const r = await s.run(['probe']);
+		expect(r.code).toBe(2);
+		expect(r.stderr).toBe('ldenv: cycle in the expansion of A -> B -> A\n');
+	});
+
+	it('EXP-007 substituted values are not expanded again', async () => {
+		expect(
+			await expanded({'.env': "A='\\$\\$x'\nB=${A}\nC='\\$D'\nE=${C}"}, ['A', 'B', 'E']),
+		).toEqual({A: '$$x', B: '$$x', E: '$D'});
+	});
+
+	it('EXP-008 no JavaScript accidents: null, $&, constructor', async () => {
+		expect(
+			await expanded(
+				{
+					'.env':
+						'X=${NOPEnullfallback}\nV=a$&b\nW=${V}\nconstructor=c\nY=${constructor}${toString:-d}',
+				},
+				['X', 'W', 'Y'],
+			),
+		).toEqual({X: '', W: 'a$&b', Y: 'cd'});
 	});
 
 	it('EXP-009 a name with - cannot be referenced: ${A-B} means A, default B', async () => {
@@ -155,10 +164,17 @@ describe('expansion (spec 4.2)', () => {
 		});
 	});
 
-	it('EXP-011 ${} with braces inside is not a reference', async () => {
-		expect(await expanded({'.env': 'A=x${}y\nB=${{C}}'}, ['A', 'B'])).toEqual({
+	it('EXP-011 a ${...} that is not a reference is kept', async () => {
+		expect(await expanded({'.env': 'A=x${}y\nB=${1}\nC=${X:y}'}, ['A', 'B', 'C'])).toEqual({
 			A: 'x${}y',
-			B: '${{C}}',
+			B: '${1}',
+			C: '${X:y}',
 		});
+	});
+
+	it('EXP-012 the mode variable is visible', async () => {
+		expect(await expanded({'.env': 'U=${MODE}.example'}, ['U'], {args: ['-m', 'sepolia']})).toEqual(
+			{U: 'sepolia.example'},
+		);
 	});
 });

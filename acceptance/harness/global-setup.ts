@@ -1,14 +1,10 @@
 import {existsSync} from 'node:fs';
-import {ldenvCommand, IMPL} from './ldenv.js';
+import {ldenvBinary} from './ldenv.js';
 
 export default function setup() {
-	const [command, ...args] = ldenvCommand();
-	for (const token of [command, ...args]) {
-		if (token.startsWith('/') && !existsSync(token)) {
-			throw new Error(
-				`LDENV_CMD: ${token} does not exist (build first: pnpm build for the TypeScript CLI)`,
-			);
-		}
+	const bin = ldenvBinary();
+	if (!existsSync(bin)) {
+		throw new Error(`LDENV_CMD: ${bin} does not exist (build it: cargo build --release)`);
 	}
-	console.log(`ldenv acceptance: ${[command, ...args].join(' ')} (impl: ${IMPL})`);
+	console.log(`ldenv acceptance: ${bin}`);
 }

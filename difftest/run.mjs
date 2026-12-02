@@ -1,22 +1,27 @@
 #!/usr/bin/env node
-// Differential tests: random .env sources and random expansion inputs, run through
-// the real JavaScript packages (dotenv 16.0.3 `parse`, dotenv-expand 12.0.3 `expand`)
-// and through ldenv's Rust port (crates/difftest, a JSON-lines filter), compared.
+// Differential tests: the Rust code (crates/difftest, a JSON-lines filter over the
+// ldenv crate) against the JavaScript library (dist/index.cjs), on random input:
 //
-//   node difftest/run.mjs [--seed N] [--cases N] [--bin path] [--verify-skipped]
+// - parse: random .env sources (quotes, comments, \r, U+2028, odd keys);
+// - load: random folder layouts (files in several folders, ENV_OVERRIDE_FOLDER /
+//   ENV_BASE_FOLDER / ENV_EXTRA_FILES declarations, cycles, missing folders, references
+//   with every operator, self references, cycles), a random environment, mode and
+//   LDENV_CONTEXT; the values, errors, exported context and file lists must agree.
 //
-// Defaults: seed 1, 4000 cases (2000 parse + 2000 expand), the debug build of
-// ldenv-difftest (cargo build -p ldenv-difftest). DIFFTEST_SEED / DIFFTEST_CASES
-// override the defaults (a longer run: DIFFTEST_CASES=200000, or --seed random).
-import {spawn, spawnSync} from 'node:child_process';
+//   node difftest/run.mjs [--seed N|random] [--cases N] [--bin path] [--keep]
+//
+// Defaults: seed 1, 4000 cases (half parse, half load), the debug build of
+// ldenv-difftest (cargo build -p ldenv-difftest), the built library (pnpm build).
+// DIFFTEST_SEED / DIFFTEST_CASES / DIFFTEST_BIN set the defaults.
+import {spawn} from 'node:child_process';
+import fs from 'node:fs';
 import {createRequire} from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const {parse} = require('dotenv');
-const {expand} = require('dotenv-expand');
-
 const ROOT = path.resolve(import.meta.dirname, '..');
+const lib = require(path.join(ROOT, 'dist', 'index.cjs'));
 
 function arg(name, fallback) {
 	const i = process.argv.indexOf(`--${name}`);
@@ -47,9 +52,8 @@ const int = (n) => Math.floor(random() * n);
 const pick = (list) => list[int(list.length)];
 const repeat = (n, f) => Array.from({length: n}, f).join('');
 
-// Names of Object.prototype members are excluded: JavaScript crashes or inserts
-// "[object ...]" for them, the port treats them as ordinary names (spec Q28).
-const KEYS = [
+// ---------------------------------------------------------------- parse sources
+const PKEYS = [
 	'A',
 	'B',
 	'C',
@@ -61,47 +65,10 @@ const KEYS = [
 	'x-y',
 	'1',
 	'42',
-	'0',
 	'01',
-	'ENV_EXTRA_FILES',
-	'MODE',
-	'Anull',
-	'nullB',
+	'__proto__',
+	'constructor',
 	'é',
-];
-const REFS = [
-	'$A',
-	'${A}',
-	'$B',
-	'${B}',
-	'${C:-d}',
-	'${A-d}',
-	'${B:+alt}',
-	'${C+alt}',
-	'${NOPE:-x:-y}',
-	'${A:-$B}',
-	'${AnullB}',
-	'$Anull',
-	'${A:-}',
-	'${}',
-	'${A',
-	'$',
-	'$1',
-	'${1}',
-	'${42:-z}',
-	'${x-y}',
-	'${a.b}',
-	'\\$A',
-	'\\${A}',
-	'$$',
-	'$&',
-	"$'",
-	'$`',
-	'$PORT',
-	'${URL}',
-	'${ {A} }',
-	'${A}${A}',
-	'$A$B',
 ];
 const ATOMS = [
 	'a',
@@ -137,140 +104,198 @@ const ATOMS = [
 	'\u3000',
 	'😀',
 	'http://h:1/p',
-	'null',
-	'-',
-	'+',
-	':-',
-	':+',
+	'$A',
+	'${B}',
 ];
 const BREAKS = ['\n', '\n', '\n', '\r\n', '\r', '\n\n', '\u2028'];
-
-function text(n) {
-	return repeat(n, () => (random() < 0.35 ? pick(REFS) : pick(ATOMS)));
-}
-
+const text = (n) => repeat(n, () => pick(ATOMS));
 function quoted() {
 	const q = pick(["'", '"', '`']);
-	const body = repeat(int(4), () =>
-		random() < 0.2 ? pick(BREAKS) : random() < 0.4 ? pick(REFS) : pick(ATOMS),
-	);
-	return random() < 0.85 ? q + body + q : q + body; // sometimes unterminated
+	const body = repeat(int(4), () => (random() < 0.2 ? pick(BREAKS) : pick(ATOMS)));
+	return random() < 0.85 ? q + body + q : q + body;
 }
-
-function line() {
+function pline() {
 	const r = random();
 	if (r < 0.06) return '# ' + text(3);
-	if (r < 0.1) return text(int(4)); // garbage
+	if (r < 0.1) return text(int(4));
 	const lead = pick(['', '', '', ' ', '\t', 'export ', ' export  ', '\ufeff']);
-	// __proto__ only here: dotenv drops it; in expand it crashes JavaScript (Q28)
-	const key = random() < 0.9 ? pick(random() < 0.03 ? ['__proto__'] : KEYS) : text(1);
+	const key = random() < 0.9 ? pick(PKEYS) : text(1);
 	const sep = pick(['=', '=', '=', ' = ', '= ', ' =', ': ', ':', ':\t', '=\t']);
 	const value = random() < 0.4 ? quoted() : random() < 0.1 ? '' : text(1 + int(4));
 	const tail = pick(['', '', '', ' ', ' # comment', '#x', '  ', ' "x"']);
 	return lead + key + sep + value + tail;
 }
+const source = () =>
+	repeat(1 + int(6), () => pline() + pick(BREAKS)) + (random() < 0.5 ? pline() : '');
 
-function source() {
-	return repeat(1 + int(6), () => line() + pick(BREAKS)) + (random() < 0.5 ? line() : '');
+// ---------------------------------------------------------------- folder layouts
+const FOLDERS = ['', 'pkg', 'pkg/sub', 'shared', 'other'];
+const KEYS = ['A', 'B', 'C', 'P', 'URL', 'MODE', 'E'];
+const REFS = [
+	'$A',
+	'${B}',
+	'${C:-d}',
+	'${A-d}',
+	'${B:+alt}',
+	'${C+alt}',
+	'${P}',
+	'$P',
+	'${NOPE:-x}',
+	'${URL}',
+	'${MODE}',
+	'\\$A',
+	'$',
+	'${}',
+	'${1}',
+	'${E:-${A}}',
+	'$$',
+];
+const value = () =>
+	repeat(int(4), () => (random() < 0.5 ? pick(REFS) : pick(['x', '/', ':', 'é', '-', ' '])));
+const rel = (from, to) => path.relative(path.join('/r', from), path.join('/r', to)) || '.';
+
+function layout() {
+	const files = {};
+	for (const f of FOLDERS) {
+		if (random() < 0.3) continue;
+		for (const name of ['.env', '.env.local', '.env.m', '.env.m.local']) {
+			if (random() < 0.4) continue;
+			let lines = Array.from({length: int(4)}, () => `${pick(KEYS)}=${value()}`);
+			if (name === '.env' || name === '.env.local') {
+				const d = random();
+				if (d < 0.25) lines.push(`ENV_OVERRIDE_FOLDER=${rel(f, pick(FOLDERS))}`);
+				else if (d < 0.5) lines.push(`ENV_BASE_FOLDER=${rel(f, pick(FOLDERS))}`);
+				else if (d < 0.53) lines.push(`ENV_OVERRIDE_FOLDER=${rel(f, 'missing')}`);
+				else if (d < 0.55) lines.push('ENV_ROOT_FOLDER=..');
+				if (random() < 0.2) lines.push(`ENV_EXTRA_FILES=${rel(f, 'dev/x.env')},${rel(f, 'y.env')}`);
+			}
+			files[path.join(f, name)] = lines.join(pick(['\n', '\r\n'])) + '\n';
+		}
+	}
+	if (random() < 0.5) files['dev/x.env'] = `P=${value()}\nA=${value()}\n`;
+	if (random() < 0.3) files['y.env'] = `B=${value()}\n`;
+	return files;
 }
 
-function expandCase() {
-	const parsed = Array.from({length: 1 + int(6)}, () => [
-		pick(KEYS),
-		random() < 0.15 ? '' : text(1 + int(4)),
-	]);
-	const env = Array.from({length: int(4)}, () => [
-		pick(KEYS),
-		random() < 0.3 ? '' : text(1 + int(3)),
-	]);
-	return {op: 'expand', parsed, env};
+function caseLoad(dir) {
+	const env = {};
+	for (const k of KEYS) {
+		const r = random();
+		if (r < 0.1) env[k] = '';
+		else if (r < 0.2) env[k] = pick(['e', 'm', '$A']);
+	}
+	const c = random();
+	if (c < 0.15) env.LDENV_CONTEXT = JSON.stringify({mode: 'm', folders: [dir], extra: []});
+	else if (c < 0.25) env.LDENV_CONTEXT = JSON.stringify({mode: null, folders: [dir], extra: []});
+	else if (c < 0.3) env.LDENV_CONTEXT = JSON.stringify({mode: 'x', folders: [], extra: []});
+	if (random() < 0.1) env.ENV_EXTRA_FILES = pick(['y.env', '', 'dev/x.env, nope.env']);
+	return {env, mode: pick([null, null, 'm', 'local', 'other'])};
 }
 
+// ---------------------------------------------------------------- JavaScript side
 function jsResult(c) {
-	if (c.op === 'parse') return {entries: Object.entries(parse(c.src))};
-	const parsed = Object.fromEntries(c.parsed);
-	expand({parsed, processEnv: Object.fromEntries(c.env)});
-	return {entries: Object.entries(parsed)};
+	if (c.op === 'parse') {
+		const p = lib._parse(c.src);
+		return {assignments: p.assignments, ignored: p.ignoredLines};
+	}
+	try {
+		const {loaded, mode, context} = lib.computeEnv({
+			mode: c.mode ?? undefined,
+			env: c.env,
+			cwd: c.dir,
+		});
+		const values = [...loaded.values].sort((a, b) =>
+			a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : 1,
+		);
+		return {
+			mode: mode ?? null,
+			values,
+			extra: loaded.extraExport ? loaded.extraExport.join(',') : null,
+			context: JSON.stringify(context),
+			loadedFiles: loaded.loadedFiles,
+			extraFiles: loaded.extraFiles,
+			watch: loaded.watch,
+		};
+	} catch (e) {
+		if (e instanceof lib.LdenvError) return {error: e.message};
+		throw e;
+	}
 }
 
-function jsFinishes(c) {
-	const script =
-		`const {expand} = require('dotenv-expand');` +
-		`const c = ${JSON.stringify(c)};` +
-		`expand({parsed: Object.fromEntries(c.parsed), processEnv: Object.fromEntries(c.env)});`;
-	const r = spawnSync(process.execPath, ['--max-old-space-size=64', '-e', script], {
-		cwd: ROOT,
-		timeout: 5000,
-		stdio: 'ignore',
-	});
-	return r.status === 0;
-}
-
+// ---------------------------------------------------------------- run
+const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ldenv-difftest-')));
 const cases = [];
-for (let i = 0; i < total; i++) {
-	cases.push(i % 2 === 0 ? {op: 'parse', src: source()} : expandCase());
-}
+try {
+	for (let i = 0; i < total; i++) {
+		if (i % 2 === 0) {
+			cases.push({op: 'parse', src: source()});
+		} else {
+			const root = path.join(tmp, String(i));
+			const files = layout();
+			for (const f of FOLDERS) fs.mkdirSync(path.join(root, f), {recursive: true});
+			for (const [p, content] of Object.entries(files)) {
+				fs.mkdirSync(path.dirname(path.join(root, p)), {recursive: true});
+				fs.writeFileSync(path.join(root, p), content);
+			}
+			const cwd = path.join(root, pick(FOLDERS));
+			cases.push({op: 'load', dir: cwd, ...caseLoad(root)});
+		}
+	}
 
-const dump = arg('dump', undefined);
-if (dump) {
-	// --dump <file>: write the cases (JSON lines) and stop
-	(await import('node:fs')).writeFileSync(
-		dump,
-		cases.map((c) => JSON.stringify(c)).join('\n') + '\n',
+	const child = spawn(bin, [], {stdio: ['pipe', 'pipe', 'inherit']});
+	child.on('error', (e) => {
+		console.error(`difftest: cannot run ${bin}: ${e.message} (cargo build -p ldenv-difftest)`);
+		process.exit(2);
+	});
+	child.stdin.end(cases.map((c) => JSON.stringify(c)).join('\n') + '\n');
+	// not readline: it also breaks lines at U+2028, which JSON leaves raw
+	let output = '';
+	child.stdout.setEncoding('utf8');
+	for await (const chunk of child.stdout) output += chunk;
+	const results = output
+		.split('\n')
+		.filter(Boolean)
+		.map((l) => JSON.parse(l));
+	const exit = await new Promise((r) =>
+		child.exitCode !== null ? r(child.exitCode) : child.once('exit', r),
 	);
-	process.exit(0);
-}
+	if (exit !== 0 || results.length !== cases.length) {
+		console.error(
+			`difftest: ${bin} exited ${exit} after ${results.length}/${cases.length} results`,
+		);
+		process.exit(1);
+	}
 
-const child = spawn(bin, [], {stdio: ['pipe', 'pipe', 'inherit']});
-child.on('error', (e) => {
-	console.error(`difftest: cannot run ${bin}: ${e.message} (cargo build -p ldenv-difftest)`);
-	process.exit(2);
-});
-child.stdin.end(cases.map((c) => JSON.stringify(c)).join('\n') + '\n');
-
-// not readline: it also breaks lines at U+2028, which JSON leaves raw
-let output = '';
-child.stdout.setEncoding('utf8');
-for await (const chunk of child.stdout) output += chunk;
-const results = output
-	.split('\n')
-	.filter(Boolean)
-	.map((l) => JSON.parse(l));
-
-const exit = await new Promise((r) =>
-	child.exitCode !== null ? r(child.exitCode) : child.once('exit', r),
-);
-if (exit !== 0 || results.length !== cases.length) {
-	console.error(`difftest: ${bin} exited ${exit} after ${results.length}/${cases.length} results`);
-	process.exit(1);
-}
-
-let failures = 0;
-let diverged = 0;
-for (let i = 0; i < cases.length; i++) {
-	if (results[i]?.diverged !== undefined) {
-		// dotenv-expand loops forever on it (spec Q29): nothing to compare, but with
-		// --verify-skipped, check that JavaScript indeed does not finish (5 s, 64 MB)
-		diverged++;
-		if (process.argv.includes('--verify-skipped') && jsFinishes(cases[i])) {
+	let failures = 0;
+	const kinds = {parse: 0, load: 0, error: 0};
+	for (let i = 0; i < cases.length; i++) {
+		const expected = JSON.stringify(jsResult(cases[i]));
+		const actual = JSON.stringify(results[i]);
+		kinds[cases[i].op]++;
+		if (results[i].error) kinds.error++;
+		if (expected !== actual) {
 			failures++;
-			console.error(`SKIPPED BUT JS FINISHES case ${i}: ${JSON.stringify(cases[i])}`);
+			if (failures <= 5) {
+				console.error(`MISMATCH case ${i} (seed ${seed})`);
+				console.error(`  input: ${JSON.stringify(cases[i])}`);
+				if (cases[i].op === 'load') {
+					const root = path.join(tmp, String(i));
+					for (const f of fs.readdirSync(root, {recursive: true})) {
+						const p = path.join(root, f);
+						if (fs.statSync(p).isFile())
+							console.error(`  ${f}: ${JSON.stringify(fs.readFileSync(p, 'utf8'))}`);
+					}
+				}
+				console.error(`  js:    ${expected}`);
+				console.error(`  rust:  ${actual}`);
+			}
 		}
-		continue;
 	}
-	const expected = JSON.stringify(jsResult(cases[i]));
-	const actual = JSON.stringify(results[i]);
-	if (expected !== actual) {
-		failures++;
-		if (failures <= 5) {
-			console.error(`MISMATCH case ${i} (seed ${seed})`);
-			console.error(`  input:    ${JSON.stringify(cases[i])}`);
-			console.error(`  js:       ${expected}`);
-			console.error(`  rust:     ${actual}`);
-		}
-	}
+	console.log(
+		`difftest: ${cases.length - failures}/${cases.length} cases agree (${kinds.parse} parse, ${kinds.load} load of which ${kinds.error} errors; seed ${seed})`,
+	);
+	process.exitCode = failures ? 1 : 0;
+} finally {
+	if (!process.argv.includes('--keep')) fs.rmSync(tmp, {recursive: true, force: true});
+	else console.error(`kept ${tmp}`);
 }
-console.log(
-	`difftest: ${cases.length - diverged - failures}/${cases.length - diverged} cases agree, ${diverged} skipped as non-terminating in JavaScript (seed ${seed})`,
-);
-process.exit(failures ? 1 : 0);

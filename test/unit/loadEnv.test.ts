@@ -1,5 +1,5 @@
 import {describe, it, expect, beforeEach, afterEach} from 'vitest';
-import {loadEnv} from '../../src/index';
+import {loadEnv, loadEnvWithInfo} from '../../src/index';
 import {setupTestEnv, createTempDir, createEnvFile, cleanupTempDir, getFixturePath} from '../setup';
 import path from 'node:path';
 
@@ -181,125 +181,69 @@ describe('loadEnv', () => {
 		});
 	});
 
-	describe('ENV_ROOT_FOLDER handling', () => {
-		it('LE-030: should use folder from config (limits lookup scope)', () => {
+	describe('folder declarations', () => {
+		it('LE-030: should load the given folder', () => {
 			const envDir = path.join(tmpDir, 'env-dir');
 			createEnvFile(envDir, '.env', 'KEY=from_folder');
-			// chdir to the folder where the .env is located
-			process.chdir(envDir);
-
 			const result = loadEnv({folder: envDir});
-
 			expect(result.KEY).toBe('from_folder');
 		});
 
-		it('LE-031: should use folder from ENV_ROOT_FOLDER env var', () => {
-			const envDir = path.join(tmpDir, 'custom-env');
-			createEnvFile(envDir, '.env', 'KEY=from_env_root');
-			// chdir to the folder where the .env is located
-			process.chdir(envDir);
-			process.env.ENV_ROOT_FOLDER = envDir;
-
+		it('LE-031: ENV_OVERRIDE_FOLDER: that folder decides', () => {
+			const child = path.join(tmpDir, 'child');
+			createEnvFile(tmpDir, '.env', 'SHARED=root');
+			createEnvFile(child, '.env', 'ENV_OVERRIDE_FOLDER=..\nSHARED=child\nOWN=child');
+			process.chdir(child);
 			const result = loadEnv();
-
-			expect(result.KEY).toBe('from_env_root');
+			expect(result.SHARED).toBe('root');
+			expect(result.OWN).toBe('child');
 		});
 
-		it('LE-032: should use folder from .env file', () => {
-			const envDir = path.join(tmpDir, 'nested-env');
-			createEnvFile(tmpDir, '.env', `ENV_ROOT_FOLDER=${envDir}`);
-			createEnvFile(envDir, '.env', 'KEY=from_nested');
-			// ENV_ROOT_FOLDER in .env makes loadEnv look in envDir
-			// But we need to be in the right directory for the lookup
-			process.chdir(envDir);
-
+		it('LE-032: ENV_BASE_FOLDER: the package wins for the same kind', () => {
+			const child = path.join(tmpDir, 'child');
+			createEnvFile(tmpDir, '.env', 'SHARED=root\nONLY_ROOT=r');
+			createEnvFile(child, '.env', 'ENV_BASE_FOLDER=..\nSHARED=child');
+			process.chdir(child);
 			const result = loadEnv();
-
-			expect(result.KEY).toBe('from_nested');
+			expect(result.SHARED).toBe('child');
+			expect(result.ONLY_ROOT).toBe('r');
 		});
 
-		it('LE-033: should use folder from .root.env file', () => {
-			const envDir = path.join(tmpDir, 'root-env');
-			createEnvFile(tmpDir, '.root.env', envDir);
-			createEnvFile(envDir, '.env', 'KEY=from_root_env');
-			// chdir to the folder where the .env is located
-			process.chdir(envDir);
-
-			const result = loadEnv();
-
-			expect(result.KEY).toBe('from_root_env');
+		it('LE-033: ENV_ROOT_FOLDER is an error', () => {
+			createEnvFile(tmpDir, '.env', 'ENV_ROOT_FOLDER=..');
+			expect(() => loadEnv()).toThrow(/ENV_ROOT_FOLDER is replaced by ENV_OVERRIDE_FOLDER/);
 		});
 	});
 
-	describe('MODE_ENV handling', () => {
-		it('LE-040: should use MODE_ENV from environment', () => {
+	describe('mode variable', () => {
+		it('LE-040: modeVar names the mode variable', () => {
 			createEnvFile(tmpDir, '.env', 'KEY=base');
 			createEnvFile(tmpDir, '.env.production', 'KEY=prod');
-			process.env.MODE_ENV = 'DEPLOY_CTX';
 			process.env.DEPLOY_CTX = 'production';
-
-			const result = loadEnv();
-
-			expect(result.KEY).toBe('prod');
+			expect(loadEnv({modeVar: 'DEPLOY_CTX'}).KEY).toBe('prod');
 		});
 
-		it('LE-041: should use MODE_ENV from .env file', () => {
+		it('LE-041: MODE_ENV has no meaning any more', () => {
 			createEnvFile(tmpDir, '.env', 'MODE_ENV=MY_DEPLOY_MODE');
 			createEnvFile(tmpDir, '.env.staging', 'KEY=staging');
 			process.env.MY_DEPLOY_MODE = 'staging';
-
-			const result = loadEnv();
-
-			expect(result.KEY).toBe('staging');
+			expect(loadEnv().KEY).toBeUndefined();
 		});
 
-		it('LE-042: should fallback to MODE when MODE_ENV not defined', () => {
+		it('LE-042: should fallback to MODE', () => {
 			createEnvFile(tmpDir, '.env', 'KEY=base');
 			createEnvFile(tmpDir, '.env.production', 'KEY=prod');
 			process.env.MODE = 'production';
-
-			const result = loadEnv();
-
-			expect(result.KEY).toBe('prod');
-		});
-	});
-
-	describe('nested directory lookup', () => {
-		it('LE-050: child inherits parent .env', () => {
-			const childDir = path.join(tmpDir, 'child');
-			createEnvFile(tmpDir, '.env', 'PARENT_VAR=parent_value');
-			createEnvFile(childDir, '.gitkeep', ''); // Just to create the directory
-			process.chdir(childDir);
-
-			// Use tmpDir as the folder (root) to enable parent lookup
-			const result = loadEnv({folder: tmpDir});
-
-			expect(result.PARENT_VAR).toBe('parent_value');
+			expect(loadEnv().KEY).toBe('prod');
 		});
 
-		it('LE-051: child overrides parent', () => {
-			const childDir = path.join(tmpDir, 'child');
-			createEnvFile(tmpDir, '.env', 'SHARED_VAR=from_parent');
-			createEnvFile(childDir, '.env', 'SHARED_VAR=from_child');
-			process.chdir(childDir);
-
-			const result = loadEnv({folder: childDir});
-
-			expect(result.SHARED_VAR).toBe('from_child');
-		});
-
-		it('LE-052: rootDir limits lookup', () => {
-			const childDir = path.join(tmpDir, 'child');
-			createEnvFile(tmpDir, '.env', 'PARENT_VAR=should_not_load');
-			createEnvFile(childDir, '.env', 'CHILD_VAR=child_value');
-			process.chdir(childDir);
-
-			// Using folder option to limit the lookup to child dir only
-			const result = loadEnv({folder: childDir});
-
-			expect(result.CHILD_VAR).toBe('child_value');
-			// Parent should not be loaded when folder is explicitly set
-			expect(result.PARENT_VAR).toBeUndefined();
+		it('LE-043: inside a chain that read files, another mode throws', () => {
+			createEnvFile(tmpDir, '.env', 'KEY=base');
+			process.env.LDENV_CONTEXT = JSON.stringify({mode: 'sepolia', folders: ['/x'], extra: []});
+			expect(() => loadEnv({mode: 'localhost'})).toThrow(
+				/mode localhost conflicts with the mode sepolia/,
+			);
+			expect(loadEnvWithInfo().mode).toBe('sepolia');
 		});
 	});
 

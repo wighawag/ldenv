@@ -1,4 +1,4 @@
-//! `parse` of dotenv 16.0.3, exactly:
+//! The line syntax of dotenv 16.0.3's `parse`, exactly:
 //!
 //! ```js
 //! const LINE = /(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/mg
@@ -16,9 +16,11 @@
 //! handled by trying the match at each line start, and `$` by consuming the line
 //! terminator (then giving it back). The regex crate reports the same match as a
 //! backtracking engine (leftmost-first), so the result is the JavaScript one.
+//!
+//! Unlike dotenv, the result is not a JavaScript object: keys stay in file order
+//! and no key is special (`__proto__`, `constructor`, `1` are ordinary keys).
 
 use crate::js::{self, WHITESPACE_CLASS};
-use crate::jsobject::JsObject;
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -38,24 +40,77 @@ fn line_regex() -> &'static Regex {
     })
 }
 
-/// Parses the content of a `.env` file into its entries, in JavaScript object order.
-pub fn parse(src: &str) -> JsObject {
-    let mut obj = JsObject::new();
-    for (key, value) in parse_lines(src) {
-        // `obj['__proto__'] = string` does not create a property
-        if key == "__proto__" {
+/// The parsed content of a `.env` file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Parsed {
+    /// Every assignment in file order, duplicates included (a later one wins).
+    pub assignments: Vec<(String, String)>,
+    /// 1-based numbers of the non-blank, non-comment lines that match nothing.
+    pub ignored_lines: Vec<usize>,
+}
+
+impl Parsed {
+    /// The final value of each key, keys in the order of their first appearance.
+    pub fn entries(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        for (k, v) in &self.assignments {
+            match out.iter_mut().find(|(ok, _)| ok == k) {
+                Some(e) => e.1 = v.clone(),
+                None => out.push((k.clone(), v.clone())),
+            }
+        }
+        out
+    }
+
+    pub fn get(&self, key: &str) -> Option<&str> {
+        self.assignments
+            .iter()
+            .rev()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// Parses the content of a `.env` file.
+pub fn parse(src: &str) -> Parsed {
+    let lines = src.replace("\r\n", "\n").replace('\r', "\n");
+    let (assignments, spans) = scan(&lines);
+    // lines with content that no match covers
+    let mut ignored_lines = Vec::new();
+    let mut offset = 0;
+    for (n, line) in lines.split('\n').enumerate() {
+        let start = offset;
+        let end = offset + line.len();
+        offset = end + 1;
+        let t = js::trim(line);
+        if t.is_empty() || t.starts_with('#') {
             continue;
         }
-        obj.set(key, value);
+        let covered = spans
+            .iter()
+            .any(|&(a, b)| a < end.max(start + 1) && b > start);
+        if !covered {
+            ignored_lines.push(n + 1);
+        }
     }
-    obj
+    Parsed {
+        assignments,
+        ignored_lines,
+    }
 }
 
 /// The successive (key, value) assignments, in file order, duplicates included.
 pub fn parse_lines(src: &str) -> Vec<(String, String)> {
-    let lines = src.replace("\r\n", "\n").replace('\r', "\n");
+    parse(src).assignments
+}
+
+/// (assignments, match spans)
+type Scan = (Vec<(String, String)>, Vec<(usize, usize)>);
+
+fn scan(lines: &str) -> Scan {
     let re = line_regex();
     let mut out = Vec::new();
+    let mut spans = Vec::new();
     let mut p = 0;
     while p <= lines.len() {
         let at_line_start = p == 0
@@ -64,7 +119,7 @@ pub fn parse_lines(src: &str) -> Vec<(String, String)> {
                 .next_back()
                 .is_some_and(js::is_line_terminator);
         if at_line_start {
-            let Some(caps) = re.captures_at(&lines, p) else {
+            let Some(caps) = re.captures_at(lines, p) else {
                 break; // no match anywhere after p
             };
             let m = caps.get(0).unwrap();
@@ -80,6 +135,7 @@ pub fn parse_lines(src: &str) -> Vec<(String, String)> {
                 {
                     end -= c.len_utf8();
                 }
+                spans.push((m.start(), end.max(m.start() + 1)));
                 p = end;
                 continue;
             }
@@ -89,7 +145,7 @@ pub fn parse_lines(src: &str) -> Vec<(String, String)> {
             None => break,
         }
     }
-    out
+    (out, spans)
 }
 
 fn value_of(raw: &str) -> String {
@@ -138,23 +194,42 @@ mod tests {
         parse(src).entries()
     }
 
+    fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
+        v.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    }
+
     #[test]
     fn basics() {
         assert_eq!(
             p("A=1\nexport B=2\nC: 3\n  D = 4  \nE=\nG=x=y\n"),
-            [
+            pairs(&[
                 ("A", "1"),
                 ("B", "2"),
                 ("C", "3"),
                 ("D", "4"),
                 ("E", ""),
                 ("G", "x=y")
-            ]
-            .map(|(a, b)| (a.to_string(), b.to_string()))
+            ])
         );
         assert_eq!(p("M=\"l1\nl2\"\nD=\"a\\nb\"\nS='a\\nb'")[1].1, "a\nb");
         assert_eq!(p("M=\"l1\nl2\"")[0].1, "l1\nl2");
-        assert_eq!(p("A=x\n1=y")[0].0, "1");
-        assert!(p("__proto__=x").is_empty());
+    }
+
+    #[test]
+    fn no_js_artefacts() {
+        assert_eq!(p("A=x\n1=y"), pairs(&[("A", "x"), ("1", "y")]));
+        assert_eq!(
+            p("__proto__=x\nconstructor=y"),
+            pairs(&[("__proto__", "x"), ("constructor", "y")])
+        );
+        assert_eq!(p("A=1\nB=2\nA=3"), pairs(&[("A", "3"), ("B", "2")]));
+    }
+
+    #[test]
+    fn ignored_lines() {
+        assert_eq!(parse("A=1\n!!!\n# c\n\nB=2\n=x").ignored_lines, vec![2, 6]);
+        assert!(parse("M=\"a\nb\"\nC=1").ignored_lines.is_empty());
     }
 }

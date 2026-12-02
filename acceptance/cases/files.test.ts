@@ -1,10 +1,10 @@
-// Spec section 3: which files, root folder, parsing, the process env wins.
+// Spec section 3: files, parsing, folders, nested runs.
 import fs from 'node:fs';
 import {describe, expect, it} from 'vitest';
 import {envOf, probeOf, sandbox} from '../harness/ldenv.js';
 
-describe('file order (spec 3.1)', () => {
-	it('LE-011 .env < .env.local < .env.<mode> < .env.<mode>.local < process env', async () => {
+describe('a folder own files (spec 3.2)', () => {
+	it('LE-011 .env < .env.local < .env.<mode> < .env.<mode>.local < environment', async () => {
 		const s = sandbox();
 		s.write('.env', 'A=env\nB=env\nC=env\nD=env\nE=env');
 		s.write('.env.local', 'B=local\nC=local\nD=local\nE=local');
@@ -20,10 +20,9 @@ describe('file order (spec 3.1)', () => {
 		]);
 	});
 
-	it('FILE-001 no file at all: the command runs with the process env', async () => {
+	it('FILE-001 no file at all: the command runs with the environment', async () => {
 		const s = sandbox();
-		const env = await envOf(s, [], {env: {X: '1'}});
-		expect(env.X).toBe('1');
+		expect((await envOf(s, [], {env: {X: '1'}})).X).toBe('1');
 	});
 
 	it('FILE-002 a folder named .env is skipped', async () => {
@@ -33,168 +32,206 @@ describe('file order (spec 3.1)', () => {
 		expect((await envOf(s, [])).K).toBe('local');
 	});
 
-	it('FILE-003 [Q27] an unreadable .env is an error (exit 1)', async () => {
+	it('FILE-003 an unreadable .env is an error (exit 2)', async () => {
 		if (process.getuid?.() === 0) return; // root reads anything
 		const s = sandbox();
 		const file = s.write('.env', 'K=1');
 		fs.chmodSync(file, 0o000);
 		const r = await s.run(['probe']);
-		expect(r.code).toBe(1);
+		expect(r.code).toBe(2);
+		expect(r.stderr).toMatch(new RegExp(`^ldenv: cannot read ${file}: .*\\n$`));
 		expect(r.stdout).toBe('');
 	});
 
-	it('LE-001 basic fixture-like: .env.local over .env', async () => {
-		const s = sandbox();
-		s.write('.env', 'KEY=value\nOTHER=x');
-		s.write('.env.local', 'KEY=local_value');
-		const env = await envOf(s, []);
-		expect(env.KEY).toBe('local_value');
-		expect(env.OTHER).toBe('x');
-	});
-});
-
-describe('root folder and lookup upward (spec 3.2)', () => {
-	it('LE-052 by default nothing above the current folder is read', async () => {
+	it('LE-052 nothing outside the folder is read without a declaration', async () => {
 		const s = sandbox();
 		s.write('.env', 'PARENT=1');
 		s.mkdir('child');
 		expect('PARENT' in (await envOf(s, [], {cwd: 'child'}))).toBe(false);
 	});
 
-	it('LE-050 ENV_ROOT_FOLDER (process) opens the parents up to it', async () => {
-		const s = sandbox();
-		s.write('w/.env', 'FAR=1\nSHARED=far');
-		s.write('w/a/.env', 'SHARED=near');
-		s.mkdir('w/a/b');
-		const env = await envOf(s, [], {cwd: 'w/a/b', env: {ENV_ROOT_FOLDER: '../..'}});
-		expect(env.FAR).toBe('1');
-		expect(env.SHARED).toBe('near');
-		expect(env.ENV_ROOT_FOLDER).toBe('../..');
-	});
-
-	it('LOOK-001 nothing above the root folder is read', async () => {
-		const s = sandbox();
-		s.write('.env', 'ABOVE=1');
-		s.write('w/.env', 'IN=1');
-		s.mkdir('w/a');
-		const env = await envOf(s, [], {cwd: 'w/a', env: {ENV_ROOT_FOLDER: s.path('w')}});
-		expect(env.IN).toBe('1');
-		expect('ABOVE' in env).toBe(false);
-	});
-
-	it('LE-051 the current folder beats a parent for the same name', async () => {
-		const s = sandbox();
-		s.write('.env', 'SHARED=parent');
-		s.write('child/.env', 'SHARED=child');
-		expect((await envOf(s, [], {cwd: 'child', env: {ENV_ROOT_FOLDER: '..'}})).SHARED).toBe('child');
-	});
-
-	it('LOOK-002 a parent .env.local beats the current folder .env', async () => {
-		const s = sandbox();
-		s.write('.env.local', 'K=parent-local');
-		s.write('child/.env', 'K=child-env');
-		expect((await envOf(s, [], {cwd: 'child', env: {ENV_ROOT_FOLDER: '..'}})).K).toBe(
-			'parent-local',
-		);
-	});
-
-	it('LOOK-003 mode files are looked up too', async () => {
-		const s = sandbox();
-		s.write('.env.prod', 'K=parent-prod');
-		s.write('child/.env.local', 'K=child-local');
-		expect((await envOf(s, ['-m', 'prod'], {cwd: 'child', env: {ENV_ROOT_FOLDER: '..'}})).K).toBe(
-			'parent-prod',
-		);
-	});
-
-	it('LE-032 ENV_ROOT_FOLDER from .env (relative to the current folder)', async () => {
-		const s = sandbox();
-		s.write('.env', 'FAR=1');
-		s.write('child/.env', 'ENV_ROOT_FOLDER=..');
-		expect((await envOf(s, [], {cwd: 'child'})).FAR).toBe('1');
-	});
-
-	it('LOOK-004 ENV_ROOT_FOLDER from .env.local beats .env', async () => {
-		const s = sandbox();
-		s.write('.env', 'FAR=1');
-		s.write('w/.env', 'MID=1');
-		s.write('w/child/.env', 'ENV_ROOT_FOLDER=..');
-		s.write('w/child/.env.local', 'ENV_ROOT_FOLDER=../..');
-		const env = await envOf(s, [], {cwd: 'w/child'});
-		expect(env.FAR).toBe('1');
-		expect(env.MID).toBe('1');
-	});
-
-	it('LOOK-005 the process ENV_ROOT_FOLDER beats the files; an empty one does not count', async () => {
-		const s = sandbox();
-		s.write('.env', 'FAR=1');
-		s.write('w/.env', 'MID=1');
-		s.write('w/child/.env', 'ENV_ROOT_FOLDER=../..');
-		const env1 = await envOf(s, [], {cwd: 'w/child', env: {ENV_ROOT_FOLDER: '..'}});
-		expect(env1.MID).toBe('1');
-		expect('FAR' in env1).toBe(false);
-		const env2 = await envOf(s, [], {cwd: 'w/child', env: {ENV_ROOT_FOLDER: ''}});
-		expect(env2.FAR).toBe('1');
-	});
-
-	it('LOOK-006 ENV_ROOT_FOLDER in a parent .env does not count', async () => {
-		const s = sandbox();
-		s.write('.env', 'FAR=1');
-		s.write('w/.env', 'ENV_ROOT_FOLDER=..');
-		s.mkdir('w/child');
-		const env = await envOf(s, [], {cwd: 'w/child'});
-		expect('FAR' in env).toBe(false);
-	});
-
-	it('LOOK-007 [Q18] .root.env (whole content as path) overrides the .env declaration', async () => {
-		const s = sandbox();
-		s.write('.env', 'FAR=1');
-		s.write('w/.env', 'MID=1');
-		s.write('w/child/.env', 'ENV_ROOT_FOLDER=..');
-		s.write('w/child/.root.env', '../..');
-		expect((await envOf(s, [], {cwd: 'w/child'})).FAR).toBe('1');
-	});
-
-	it('LOOK-008 [Q18] .root.env is not trimmed: a trailing newline breaks the path', async () => {
-		const s = sandbox();
-		s.write('.env', 'FAR=1');
-		s.write('child/.root.env', '..\n');
-		expect('FAR' in (await envOf(s, [], {cwd: 'child'}))).toBe(false);
-	});
-
-	it('LOOK-009 [Q19] the root folder check is a string prefix', async () => {
-		const s = sandbox();
-		s.write('a/bc/.env', 'SIBLING=1');
-		s.mkdir('a/b');
-		s.mkdir('a/bc/d');
-		const env = await envOf(s, [], {cwd: 'a/bc/d', env: {ENV_ROOT_FOLDER: s.path('a/b')}});
-		expect(env.SIBLING).toBe('1');
-	});
-});
-
-describe('the process env wins, even empty (spec 3.5)', () => {
-	it('EXTRA-031 an empty process value beats every file', async () => {
-		const s = sandbox();
-		s.write('.env', 'KEY=env');
-		s.write('.env.prod', 'KEY=prod');
-		const env = await envOf(s, ['-m', 'prod'], {env: {KEY: ''}});
-		expect(env.KEY).toBe('');
-	});
-
-	it('EXTRA-032 a process value is used as is, not expanded', async () => {
+	it('EXTRA-031 the environment wins, even empty, and is not expanded', async () => {
 		const s = sandbox();
 		s.write('.env', 'KEY=env\nOTHER=o');
+		s.write('.env.prod', 'KEY=prod');
+		expect((await envOf(s, ['-m', 'prod'], {env: {KEY: ''}})).KEY).toBe('');
 		expect((await envOf(s, [], {env: {KEY: 'a$OTHER\\$b'}})).KEY).toBe('a$OTHER\\$b');
-	});
-
-	it('PROC-001 process variables not in the files are passed on', async () => {
-		const s = sandbox();
-		s.write('.env', 'A=1');
-		expect((await envOf(s, [], {env: {SOMETHING: 'x'}})).SOMETHING).toBe('x');
 	});
 });
 
-describe('parsing (spec 3.3)', () => {
+describe('folder declarations (spec 3.3, 3.4)', () => {
+	it('FOLD-001 ENV_OVERRIDE_FOLDER: that folder decides, whatever the mode (folder first)', async () => {
+		const s = sandbox();
+		s.write('.env', 'K=root\nG=root');
+		s.write('.env.sepolia', 'S=root-sepolia');
+		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..\nK=pkg\nOWN=pkg');
+		s.write('pkg/.env.sepolia', 'K=pkg-sepolia\nS=pkg-sepolia\nG=pkg-sepolia');
+		const env = await envOf(s, ['-m', 'sepolia'], {cwd: 'pkg'});
+		expect(env.K).toBe('root'); // the root .env beats the package .env.sepolia
+		expect(env.S).toBe('root-sepolia');
+		expect(env.G).toBe('root');
+		expect(env.OWN).toBe('pkg');
+		expect('ENV_OVERRIDE_FOLDER' in env).toBe(false);
+	});
+
+	it('FOLD-002 ENV_BASE_FOLDER: kind first, then the package', async () => {
+		const s = sandbox();
+		s.write('.env', 'K=root\nG=root\nONLY_ROOT=r');
+		s.write('.env.sepolia', 'K=root-sepolia');
+		s.write('pkg/.env', 'ENV_BASE_FOLDER=..\nK=pkg\nG=pkg');
+		s.write('pkg/.env.local', 'L=pkg-local');
+		s.write('.env.local', 'L=root-local');
+		const env = await envOf(s, ['-m', 'sepolia'], {cwd: 'pkg'});
+		expect(env.K).toBe('root-sepolia'); // a mode file beats a generic one
+		expect(env.G).toBe('pkg'); // same kind: the package
+		expect(env.L).toBe('pkg-local');
+		expect(env.ONLY_ROOT).toBe('r');
+		expect('ENV_BASE_FOLDER' in env).toBe(false);
+	});
+
+	it('FOLD-003 the environment beats the override folder', async () => {
+		const s = sandbox();
+		s.write('.env', 'K=root');
+		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..');
+		expect((await envOf(s, [], {cwd: 'pkg', env: {K: ''}})).K).toBe('');
+	});
+
+	it('FOLD-004 an empty value in the override folder still wins', async () => {
+		const s = sandbox();
+		s.write('.env', 'SECRET=');
+		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..');
+		s.write('pkg/.env.local', 'SECRET=mine');
+		expect((await envOf(s, [], {cwd: 'pkg'})).SECRET).toBe('');
+	});
+
+	it('FOLD-005 chains: an override folder with its own override and base', async () => {
+		const s = sandbox();
+		s.write('top/.env', 'K=top');
+		s.write('top/mid/.env', 'ENV_OVERRIDE_FOLDER=..\nENV_BASE_FOLDER=../../shared\nK=mid\nM=mid');
+		s.write('shared/.env', 'M=shared\nSH=shared');
+		s.write('top/mid/pkg/.env', 'ENV_OVERRIDE_FOLDER=..\nK=pkg\nM=pkg\nSH=pkg\nP=pkg');
+		const env = await envOf(s, [], {cwd: 'top/mid/pkg'});
+		expect([env.K, env.M, env.SH, env.P]).toEqual(['top', 'mid', 'shared', 'pkg']);
+	});
+
+	it('FOLD-006 a declaration in .env.local wins over .env', async () => {
+		const s = sandbox();
+		s.write('a/.env', 'K=a');
+		s.write('b/.env', 'K=b');
+		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=../a');
+		s.write('pkg/.env.local', 'ENV_OVERRIDE_FOLDER=../b');
+		expect((await envOf(s, [], {cwd: 'pkg'})).K).toBe('b');
+	});
+
+	it('FOLD-007 errors: missing folder, cycle, both, base declaring an override, ENV_ROOT_FOLDER', async () => {
+		const s = sandbox();
+		const cases: [string, string, RegExp][] = [
+			[
+				'm',
+				'ENV_OVERRIDE_FOLDER=../nope',
+				/^ldenv: ENV_OVERRIDE_FOLDER declared in .*m\/\.env is not a folder: .*nope\n$/,
+			],
+			[
+				'c1',
+				'ENV_OVERRIDE_FOLDER=../c2',
+				/^ldenv: cycle in folder declarations: .*c1 -> .*c2 -> .*c1\n$/,
+			],
+			[
+				'both',
+				'ENV_OVERRIDE_FOLDER=..\nENV_BASE_FOLDER=..',
+				/^ldenv: .* is declared both as ENV_OVERRIDE_FOLDER and ENV_BASE_FOLDER\n$/,
+			],
+			[
+				'bo',
+				'ENV_BASE_FOLDER=../c2',
+				/^ldenv: .*c2 is a base folder but declares an ENV_OVERRIDE_FOLDER\n$/,
+			],
+			[
+				'root',
+				'ENV_ROOT_FOLDER=..',
+				/^ldenv: .*root\/\.env: ENV_ROOT_FOLDER is replaced by ENV_OVERRIDE_FOLDER \(that folder decides\) or ENV_BASE_FOLDER \(that folder fills in\)\n$/,
+			],
+		];
+		s.write('c2/.env', 'ENV_OVERRIDE_FOLDER=../c1');
+		for (const [dir, content, err] of cases) {
+			s.write(`${dir}/.env`, content);
+			const r = await s.run(['probe'], {cwd: dir});
+			expect(r.code, dir).toBe(2);
+			expect(r.stderr, dir).toMatch(err);
+		}
+	});
+
+	it('FOLD-008 a declaration in the environment does nothing (declarations live in files)', async () => {
+		const s = sandbox();
+		s.write('.env', 'K=root');
+		s.mkdir('pkg');
+		const env = await envOf(s, [], {cwd: 'pkg', env: {ENV_OVERRIDE_FOLDER: '..'}});
+		expect('K' in env).toBe(false);
+	});
+});
+
+describe('nested runs (spec 3.5)', () => {
+	it('NEST-001 with ENV_OVERRIDE_FOLDER a direct run and a run through the root agree', async () => {
+		const s = sandbox();
+		s.write('.env', 'K=root\nURL=http://${HOST:-localhost}');
+		s.write('.env.sepolia', 'S=root-sepolia');
+		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..\nK=pkg\nHOST=pkg-host\nOWN=${K}');
+		s.write('pkg/.env.sepolia', 'S=pkg-sepolia\nM=pkg-sepolia');
+		const keys = ['K', 'URL', 'S', 'M', 'HOST', 'OWN', 'MODE'];
+		const direct = await envOf(s, ['-m', 'sepolia'], {cwd: 'pkg'});
+		const r = await s.run(['-m', 'sepolia', '-P', 'sh', '-c', 'cd pkg && ldenv probe']);
+		const nested = probeOf(r).env;
+		expect(keys.map((k) => nested[k])).toEqual(keys.map((k) => direct[k]));
+		expect(direct.URL).toBe('http://localhost'); // a root reference never sees the package
+		expect(direct.OWN).toBe('root');
+	});
+
+	it('NEST-002 an outer run in another folder wins (no declaration)', async () => {
+		const s = sandbox();
+		s.write('.env', 'K=root');
+		s.write('pkg/.env', 'K=pkg');
+		const r = await s.run(['-P', 'sh', '-c', 'cd pkg && ldenv probe']);
+		expect(probeOf(r).env.K).toBe('root');
+	});
+
+	it('NEST-003 ENV_BASE_FOLDER already loaded by an outer run in another folder is an error', async () => {
+		const s = sandbox();
+		s.write('.env', 'K=root');
+		s.write('pkg/.env', 'ENV_BASE_FOLDER=..');
+		const r = await s.run(['-P', 'sh', '-c', 'cd pkg && ldenv probe']);
+		expect(r.code).toBe(2);
+		expect(r.stderr).toBe(
+			`ldenv: ${s.root} is this folder's ENV_BASE_FOLDER, but an outer ldenv already loaded it; run the outer command with ldrun\n`,
+		);
+		const ok = await s.run(['-P', 'sh', '-c', 'cd pkg && ldenv probe'], {ldrun: true});
+		expect(probeOf(ok).env.K).toBe('root');
+	});
+
+	it('NEST-004 nesting in the same folder is fine with ENV_BASE_FOLDER', async () => {
+		const s = sandbox();
+		s.write('.env', 'K=root');
+		s.write('pkg/.env', 'ENV_BASE_FOLDER=..\nP=1');
+		const r = await s.run(['-P', 'sh', '-c', 'ldenv probe'], {cwd: 'pkg'});
+		expect(r.code).toBe(0);
+		expect(probeOf(r).env.K).toBe('root');
+	});
+
+	it('NEST-005 an outer run without a mode that skipped the root .env.<mode> the inner needs', async () => {
+		const s = sandbox();
+		s.write('.env', 'K=root');
+		s.write('.env.localhost', 'K=root-localhost');
+		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..');
+		const r = await s.run(['-P', 'sh', '-c', 'cd pkg && ldenv -m localhost probe']);
+		expect(r.code).toBe(2);
+		expect(r.stderr).toBe(
+			`ldenv: the outer ldenv ran without a mode, so ${s.root}/.env.localhost was not loaded; give the mode to the outer command\n`,
+		);
+		const ok = await s.run(['-P', 'sh', '-c', 'cd pkg && ldenv -m other probe']);
+		expect(probeOf(ok).env.K).toBe('root');
+	});
+});
+
+describe('parsing (spec 3.1)', () => {
 	async function parsed(content: string, keys: string[]) {
 		const s = sandbox();
 		s.write('.env', content);
@@ -237,7 +274,12 @@ describe('parsing (spec 3.3)', () => {
 	it('PARSE-003 newlines: multiline quotes, \\n in double quotes only', async () => {
 		expect(
 			await parsed(`M="l1\nl2"\nD="a\\nb\\rc"\nS='a\\nb'\nU=a\\nb\n`, ['M', 'D', 'S', 'U']),
-		).toEqual({M: 'l1\nl2', D: 'a\nb\rc', S: 'a\\nb', U: 'a\\nb'});
+		).toEqual({
+			M: 'l1\nl2',
+			D: 'a\nb\rc',
+			S: 'a\\nb',
+			U: 'a\\nb',
+		});
 	});
 
 	it('PARSE-004 CRLF and CR line endings', async () => {
@@ -248,24 +290,29 @@ describe('parsing (spec 3.3)', () => {
 		});
 	});
 
-	it('PARSE-005 a later line wins, comments and garbage are ignored', async () => {
+	it('PARSE-005 a later line wins, comments and garbage are ignored (--verbose reports them)', async () => {
 		expect(await parsed('# c\nA=1\n!!!\nA=2\n=3\nB=\n', ['A', 'B'])).toEqual({A: '2', B: ''});
+		const s = sandbox();
+		s.write('.env', 'A=1\n!!!\n');
+		const r = await s.run(['--verbose', 'probe']);
+		expect(r.stderr).toContain(`ldenv: ${s.path('.env')}:2: not an assignment, ignored\n`);
 	});
 
-	it('PARSE-006 integer-like keys come first in expansion order (JS object order)', async () => {
+	it('PARSE-006 integer-like keys are ordinary keys', async () => {
 		expect(await parsed('A=x\n1=${A}\nB=${1}\n', ['A', '1', 'B'])).toEqual({
 			A: 'x',
-			'1': '',
-			B: '',
+			'1': 'x',
+			B: '${1}',
 		});
 	});
 
-	it('PARSE-007 a __proto__ key is dropped', async () => {
+	it('PARSE-007 __proto__ and constructor are ordinary keys', async () => {
 		const s = sandbox();
-		s.write('.env', '__proto__=x\nA=1\n');
+		s.write('.env', '__proto__=x\nconstructor=y\nA=${constructor}');
 		const env = await envOf(s, []);
-		expect(Object.prototype.hasOwnProperty.call(env, '__proto__')).toBe(false);
-		expect(env.A).toBe('1');
+		expect(env.__proto__).toBe('x');
+		expect(env.constructor).toBe('y');
+		expect(env.A).toBe('y');
 	});
 
 	it('PARSE-008 UTF-8 values pass intact', async () => {
@@ -275,11 +322,10 @@ describe('parsing (spec 3.3)', () => {
 		});
 	});
 
-	it('PARSE-009 the probe sees the exact env (no ldenv-specific variable added)', async () => {
+	it('PARSE-009 the command gets the environment, the files, and LDENV_CONTEXT only', async () => {
 		const s = sandbox();
 		s.write('.env', 'A=1');
 		const r = await s.run(['probe']);
-		const keys = Object.keys(probeOf(r).env).sort();
-		expect(keys).toEqual(['A', 'HOME', 'PATH']);
+		expect(Object.keys(probeOf(r).env).sort()).toEqual(['A', 'HOME', 'LDENV_CONTEXT', 'PATH']);
 	});
 });

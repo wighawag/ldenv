@@ -1,6 +1,6 @@
 {
   "name": "ldenv",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "load multiple env files based on mode",
   "publishConfig": {
     "access": "public"
@@ -12,16 +12,8 @@
   "bin": {
     "ldenv": "dist/cli.cjs"
   },
-  "dependencies": {
-    "@parcel/watcher": "^2.5.6",
-    "cross-spawn": "^7.0.6",
-    "dotenv": "^16.0.3",
-    "dotenv-expand": "^12.0.3",
-    "lodash-es": "^4.17.23"
-  },
+  "dependencies": {},
   "devDependencies": {
-    "@types/cross-spawn": "^6.0.6",
-    "@types/lodash-es": "^4.17.12",
     "@types/node": "^18.15.5",
     "ipfs-gateway-emulator": "4.2.1-ipfs.2",
     "ldenv-0.6.0": "npm:ldenv@0.6.0",
@@ -30,20 +22,21 @@
     "tsup": "^6.7.0",
     "typedoc": "^0.23.28",
     "typescript": "^4.9.5",
-    "vitest": "^4.1.2"
+    "vitest": "^4.1.2",
+    "dotenv": "^16.0.3",
+    "dotenv-expand": "^12.0.3"
   },
   "scripts": {
     "prepare": "set-defaults .vscode",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "build": "tsup --entry src/index.ts --entry src/cli.ts --dts --format esm,cjs",
-    "dev": "tsup --entry src/index.ts --entry src/cli.ts --dts --watch --format esm,cjs",
+    "build": "tsup src/index.ts --dts --format esm,cjs",
+    "dev": "tsup src/index.ts --dts --watch --format esm,cjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "gen-docs": "typedoc --out docs src",
     "serve-docs": "ipfs-emulator --only -d docs -p 8080",
-    "try:greetings": "cd examples/greetings; node ../../dist/cli.cjs",
     "test:acceptance": "pnpm --filter ldenv-acceptance test",
     "test:difftest": "cargo build -q -p ldenv-difftest && node difftest/run.mjs"
   }

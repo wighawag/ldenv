@@ -9,28 +9,19 @@ import {onTestFinished} from 'vitest';
 // The repo root: relative paths in LDENV_CMD are resolved against it.
 export const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 
-// Default: the TypeScript CLI (build it with `pnpm build`).
-export const DEFAULT_LDENV_CMD = 'node dist/cli.cjs';
+// Default: the release build of the native binary (cargo build --release).
+export const DEFAULT_LDENV_CMD = 'target/release/ldenv';
 
-/** The command (and leading args) that runs ldenv, split on whitespace. */
-export function ldenvCommand(): string[] {
+/** The binary under test (absolute). */
+export function ldenvBinary(): string {
 	const cmd = (process.env.LDENV_CMD || DEFAULT_LDENV_CMD).trim();
-	return cmd.split(/\s+/).map((token) => {
-		if (!token.startsWith('-') && token.includes('/') && !path.isAbsolute(token)) {
-			return path.join(REPO_ROOT, token);
-		}
-		return token;
-	});
+	return path.isAbsolute(cmd) ? cmd : path.join(REPO_ROOT, cmd);
 }
 
-/**
- * Which implementation runs: 'ts' (the TypeScript CLI) or 'native' (the port).
- * Default: 'ts' without LDENV_CMD, 'native' with it. LDENV_IMPL overrides.
- * Used only by the cases whose expected behaviour differs ON PURPOSE (the exec of
- * the simple case, for instance).
- */
-export const IMPL: 'ts' | 'native' =
-	(process.env.LDENV_IMPL as 'ts' | 'native') || (process.env.LDENV_CMD ? 'native' : 'ts');
+/** For the global setup's message. */
+export function ldenvCommand(): string[] {
+	return [ldenvBinary()];
+}
 
 export const PROBE = path.join(import.meta.dirname, 'probe.cjs');
 
@@ -63,6 +54,8 @@ export type RunOptions = {
 	timeoutMs?: number;
 	/** data written to ldenv's stdin (default: stdin is /dev/null) */
 	stdin?: string;
+	/** run `ldrun` instead of `ldenv` */
+	ldrun?: boolean;
 };
 
 function killGroup(pid: number, signal: NodeJS.Signals) {
@@ -141,18 +134,22 @@ export class Running {
 		return this.done;
 	}
 
-	/** count of occurrences of `text` in stdout */
-	count(text: string): number {
-		return this.stdout.split(text).length - 1;
+	/** count of occurrences of `text` in stdout (or stderr) */
+	count(text: string, stream: 'stdout' | 'stderr' = 'stdout'): number {
+		return this[stream].split(text).length - 1;
 	}
 
-	/** waits until stdout contains `text` at least `times` times */
-	async waitFor(text: string, opts: {times?: number; timeoutMs?: number} = {}): Promise<void> {
+	/** waits until stdout (or stderr) contains `text` at least `times` times */
+	async waitFor(
+		text: string,
+		opts: {times?: number; timeoutMs?: number; stream?: 'stdout' | 'stderr'} = {},
+	): Promise<void> {
 		const times = opts.times ?? 1;
+		const stream = opts.stream ?? 'stdout';
 		await waitUntil(
-			() => this.count(text) >= times,
+			() => this.count(text, stream) >= times,
 			opts.timeoutMs ?? 8000,
-			`${JSON.stringify(text)} x${times} in stdout:\n${this.stdout}\nstderr:\n${this.stderr}`,
+			`${JSON.stringify(text)} x${times} in ${stream}:\nstdout:\n${this.stdout}\nstderr:\n${this.stderr}`,
 		);
 	}
 
@@ -195,13 +192,9 @@ export class Sandbox {
 		this.root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'ldenv-acceptance-')));
 		this.bin = path.join(this.root, '.bin');
 		fs.mkdirSync(this.bin);
-		const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-		const script = (name: string, argv: string[]) => {
-			const file = path.join(this.bin, name);
-			fs.writeFileSync(file, `#!/bin/sh\nexec ${argv.map(q).join(' ')} "$@"\n`);
-			fs.chmodSync(file, 0o755);
-		};
-		script('ldenv', ldenvCommand());
+		// the binary under both names: the name selects the role
+		fs.symlinkSync(ldenvBinary(), path.join(this.bin, 'ldenv'));
+		fs.symlinkSync(ldenvBinary(), path.join(this.bin, 'ldrun'));
 		// the probe directly (no shell in between: a shell adds PWD, SHLVL)
 		const probe = path.join(this.bin, 'probe');
 		fs.writeFileSync(probe, `#!${process.execPath}\nrequire(${JSON.stringify(PROBE)});\n`);
@@ -252,8 +245,8 @@ export class Sandbox {
 	}
 
 	private spawn(args: string[], opts: RunOptions): ChildProcess {
-		const [command, ...base] = ldenvCommand();
-		const child = spawn(command, [...base, ...args], {
+		const command = path.join(this.bin, opts.ldrun ? 'ldrun' : 'ldenv');
+		const child = spawn(command, args, {
 			cwd: this.path(opts.cwd ?? '.'),
 			env: this.env(opts),
 			stdio: [opts.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],

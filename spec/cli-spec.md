@@ -1,4 +1,6 @@
-# ldenv CLI specification (v0.7.0, as implemented in TypeScript)
+# ldenv 0.7 CLI behaviour (the TypeScript implementation)
+
+This is the 0.7 reference, kept for the record. The 0.8 behaviour is specified in [`ldenv.md`](ldenv.md).
 
 This document describes what the `ldenv` command does today, written down from `src/`, the README, the CHANGELOG, the existing tests and direct experiments with the built CLI (`dist/cli.cjs`). It is the reference for the native (Rust) port: the acceptance suite (`acceptance/`) checks each numbered point against a process, and the differential tests (`difftest/`) check the parser and the expansion against the real `dotenv` and `dotenv-expand` packages.
 
