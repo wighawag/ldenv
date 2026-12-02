@@ -11,8 +11,9 @@ if [ "$(uname -s) $(uname -m)" != "Linux x86_64" ]; then
   echo "skipped: only checked on Linux x86_64"
   exit 0
 fi
+bin="${LDENV_TARGET_DIR:-$root/target/release}"
 for b in ldenv ldrun; do
-  [ -x "$root/target/release/$b" ] || { echo "no target/release/$b (run: cargo build --release)" >&2; exit 1; }
+  [ -x "$bin/$b" ] || { echo "no $bin/$b (run: cargo build --release)" >&2; exit 1; }
 done
 [ -f "$root/dist/index.cjs" ] || { echo "no dist/ (run: pnpm build)" >&2; exit 1; }
 
@@ -24,13 +25,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
-version="$("$root/target/release/ldenv" --version | awk '{print $2}')"
-a="$work/artifacts/ldenv-x86_64-unknown-linux-gnu"
+version="$("$bin/ldenv" --version | awk '{print $2}')"
+a="$work/artifacts/ldenv-x86_64-unknown-linux-musl"
 mkdir -p "$a"
-cp "$root/target/release/ldenv" "$root/target/release/ldrun" "$a/"
-tar -cJf "$work/artifacts/ldenv-x86_64-unknown-linux-gnu.tar.xz" -C "$work/artifacts" ldenv-x86_64-unknown-linux-gnu
+cp "$bin/ldenv" "$bin/ldrun" "$a/"
+tar -cJf "$work/artifacts/ldenv-x86_64-unknown-linux-musl.tar.xz" -C "$work/artifacts" ldenv-x86_64-unknown-linux-musl
 
-node "$root/scripts/npm-packages.mjs" --version "$version" --artifacts "$work/artifacts" --out "$work/out" --targets x86_64-unknown-linux-gnu >/dev/null
+node "$root/scripts/npm-packages.mjs" --version "$version" --artifacts "$work/artifacts" --out "$work/out" --targets x86_64-unknown-linux-musl >/dev/null
 for dir in "$work/out"/*; do (cd "$dir" && npm pack --silent --pack-destination "$work" >/dev/null); done
 
 mkdir "$work/project"

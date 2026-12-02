@@ -34,6 +34,21 @@ jobs:
       - run: pnpm test:acceptance
       # Rust against the JavaScript library, fixed seed
       - run: pnpm test:difftest
+      # the static Linux binaries that are released (musl)
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --release -p ldenv --target x86_64-unknown-linux-musl
+          file target/x86_64-unknown-linux-musl/release/ldenv
+      - if: runner.os == 'Linux'
+        run: pnpm test:acceptance
+        env:
+          LDENV_CMD: target/x86_64-unknown-linux-musl/release/ldenv
+      - if: runner.os == 'Linux'
+        run: pnpm test:npm
+        env:
+          LDENV_TARGET_DIR: target/x86_64-unknown-linux-musl/release
 
   windows:
     runs-on: windows-latest

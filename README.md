@@ -18,7 +18,7 @@ The full specification is [spec/ldenv.md](spec/ldenv.md).
 pnpm add -D ldenv      # the ldenv and ldrun commands, and the loadEnv library
 ```
 
-npm installs the binary for your platform (an optional dependency such as `ldenv-linux-x64`); the `ldenv` command finds it and replaces itself with it. Binaries are also on the [GitHub releases](https://github.com/wighawag/ldenv/releases), and `cargo install ldenv` builds them.
+npm installs the binary for your platform (an optional dependency such as `ldenv-linux-x64`); the `ldenv` command finds it and replaces itself with it. The Linux binaries are static (musl): they also run on Alpine and in minimal containers. Binaries are also on the [GitHub releases](https://github.com/wighawag/ldenv/releases), and `cargo install ldenv` builds them.
 
 ## Files and modes
 

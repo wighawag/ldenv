@@ -1,21 +1,19 @@
 [
 	{
-		"target": "x86_64-unknown-linux-gnu",
+		"target": "x86_64-unknown-linux-musl",
 		"package": "ldenv-linux-x64",
 		"os": "linux",
 		"cpu": "x64",
-		"libc": "glibc",
 		"exe": "",
-		"archive": "ldenv-x86_64-unknown-linux-gnu.tar.xz"
+		"archive": "ldenv-x86_64-unknown-linux-musl.tar.xz"
 	},
 	{
-		"target": "aarch64-unknown-linux-gnu",
+		"target": "aarch64-unknown-linux-musl",
 		"package": "ldenv-linux-arm64",
 		"os": "linux",
 		"cpu": "arm64",
-		"libc": "glibc",
 		"exe": "",
-		"archive": "ldenv-aarch64-unknown-linux-gnu.tar.xz"
+		"archive": "ldenv-aarch64-unknown-linux-musl.tar.xz"
 	},
 	{
 		"target": "x86_64-apple-darwin",
