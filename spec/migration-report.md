@@ -3,6 +3,7 @@
 Output of `node scripts/migrate-0.8.mjs <copy> --compare` on copies of the projects (checkouts as of 2026-12-02, gitignored `.local` files included, `node_modules` excluded). Nothing was applied to the real repositories. The layout is the one of spec/monorepo-env.md: the root forwards with `ldrun`, packages load their environment with `ldenv` and `LDENV_BASE_FOLDER=..`. `VALUES` lines compare a DIRECT run in each folder with `.env` files, ldenv 0.6 before the migration against 0.8 after it; `undefined -> x` means the folder now gets the root value when run directly (it used to get it only through an ldenv at the root). No value that a folder already had changes in any of these projects.
 
 ## catacombs
+## catacombs
 
 ```
 30 change(s) in catacombs
@@ -61,7 +62,7 @@ Output of `node scripts/migrate-0.8.mjs <copy> --compare` on copies of the proje
     -> ldenv pkgroll
   web/package.json "prepare" (got root values through the root ldenv): pwag static/icon.png src/web-config.json
     -> ldenv pwag static/icon.png src/web-config.json
-  NOTE package.json "indexer:index": keeps ldenv (the root command uses @@ETH_NODE_URI_); it must not lead to a package declaring LDENV_BASE_FOLDER
+  NOTE package.json "indexer:index" keeps ldenv (its own arguments use @@ETH_NODE_URI_) but leads to contracts, common, indexer, which load the root themselves: ldenv will stop with an error there. Fix by hand: move the @@ETH_NODE_URI_ argument into the package script, and use ldrun at the root.
 value comparison (direct runs, 0.6 -> 0.8): 0 difference(s)
 ```
 
@@ -116,7 +117,7 @@ value comparison (direct runs, 0.6 -> 0.8): 0 difference(s)
   web/package.json "prepare" (got root values through the root ldenv): pwag static/icon.png src/web-config.json
     -> ldenv pwag static/icon.png src/web-config.json
   NOTE @@MODE.db: 0.7 read the variable "MODE.db", 0.8 reads MODE followed by ".db"
-  NOTE package.json "indexer:index": keeps ldenv (the root command uses @@ETH_NODE_URI_); it must not lead to a package declaring LDENV_BASE_FOLDER
+  NOTE package.json "indexer:index" keeps ldenv (its own arguments use @@ETH_NODE_URI_) but leads to contracts, common, indexer, which load the root themselves: ldenv will stop with an error there. Fix by hand: move the @@ETH_NODE_URI_ argument into the package script, and use ldrun at the root.
 value comparison (direct runs, 0.6 -> 0.8): 0 difference(s)
 ```
 
@@ -586,3 +587,4 @@ value comparison (direct runs, 0.6 -> 0.8): 0 difference(s)
     -> ldrun -d localhost pnpm run zellij-remote-chain @@
 value comparison (direct runs, 0.6 -> 0.8): 0 difference(s)
 ```
+
