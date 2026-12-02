@@ -7,13 +7,15 @@ import path from 'node:path';
 import {parse, get, type Parsed} from './parse';
 import {expand, type Entry} from './expand';
 
-export const OVERRIDE_VAR = 'ENV_OVERRIDE_FOLDER';
-export const BASE_VAR = 'ENV_BASE_FOLDER';
-export const EXTRA_VAR = 'ENV_EXTRA_FILES';
+export const OVERRIDE_VAR = 'LDENV_OVERRIDE_FOLDER';
+export const BASE_VAR = 'LDENV_BASE_FOLDER';
+export const EXTRA_VAR = 'LDENV_EXTRA_FILES';
 export const ROOT_VAR = 'ENV_ROOT_FOLDER';
+/** the 0.7 name of LDENV_EXTRA_FILES */
+export const OLD_EXTRA_VAR = 'ENV_EXTRA_FILES';
 export const CONTEXT_VAR = 'LDENV_CONTEXT';
 
-const CONTROL = new Set([OVERRIDE_VAR, BASE_VAR, EXTRA_VAR, ROOT_VAR, CONTEXT_VAR]);
+const CONTROL = new Set([OVERRIDE_VAR, BASE_VAR, EXTRA_VAR, ROOT_VAR, OLD_EXTRA_VAR, CONTEXT_VAR]);
 
 /** An error of ldenv (the CLI prints it prefixed `ldenv: ` and exits 2). */
 export class LdenvError extends Error {}
@@ -170,8 +172,11 @@ export function load(opts: LoadOptions, mode: string | undefined): Loaded {
 			const dir = path.dirname(p);
 			if (get(parsed, ROOT_VAR) !== undefined) {
 				throw new LdenvError(
-					`${p}: ENV_ROOT_FOLDER is replaced by ENV_OVERRIDE_FOLDER (that folder decides) or ENV_BASE_FOLDER (that folder fills in)`,
+					`${p}: ENV_ROOT_FOLDER is replaced by LDENV_OVERRIDE_FOLDER (that folder decides) or LDENV_BASE_FOLDER (that folder fills in)`,
 				);
+			}
+			if (get(parsed, OLD_EXTRA_VAR) !== undefined) {
+				throw new LdenvError(`${p}: ENV_EXTRA_FILES is renamed LDENV_EXTRA_FILES`);
 			}
 			const o = get(parsed, OVERRIDE_VAR);
 			if (o !== undefined) ff.overrideFolder = declared(OVERRIDE_VAR, p, dir, o);
@@ -224,7 +229,7 @@ export function load(opts: LoadOptions, mode: string | undefined): Loaded {
 		const own = readFolder(folder, starting, starting);
 		if (own.overrideFolder !== undefined && own.overrideFolder === own.baseFolder) {
 			throw new LdenvError(
-				`${own.overrideFolder} is declared both as ENV_OVERRIDE_FOLDER and ENV_BASE_FOLDER`,
+				`${own.overrideFolder} is declared both as LDENV_OVERRIDE_FOLDER and LDENV_BASE_FOLDER`,
 			);
 		}
 		const chain: FolderFiles[] = [];
@@ -234,7 +239,7 @@ export function load(opts: LoadOptions, mode: string | undefined): Loaded {
 			const b: string = base;
 			if (inOuter(b) && !inOuter(owner)) {
 				throw new LdenvError(
-					`${b} is this folder's ENV_BASE_FOLDER, but an outer ldenv already loaded it; run the outer command with ldrun`,
+					`${b} is this folder's LDENV_BASE_FOLDER, but an outer ldenv already loaded it; run the outer command with ldrun`,
 				);
 			}
 			if (stack.includes(b) || chain.some((c) => c.folder === b)) {
@@ -244,7 +249,7 @@ export function load(opts: LoadOptions, mode: string | undefined): Loaded {
 			}
 			const bf = readFolder(b, false, false);
 			if (bf.overrideFolder !== undefined) {
-				throw new LdenvError(`${b} is a base folder but declares an ENV_OVERRIDE_FOLDER`);
+				throw new LdenvError(`${b} is a base folder but declares an LDENV_OVERRIDE_FOLDER`);
 			}
 			base = bf.baseFolder;
 			owner = b;

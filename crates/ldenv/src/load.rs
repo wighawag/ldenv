@@ -9,16 +9,18 @@ use std::collections::HashMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
-pub const OVERRIDE_VAR: &str = "ENV_OVERRIDE_FOLDER";
-pub const BASE_VAR: &str = "ENV_BASE_FOLDER";
-pub const EXTRA_VAR: &str = "ENV_EXTRA_FILES";
+pub const OVERRIDE_VAR: &str = "LDENV_OVERRIDE_FOLDER";
+pub const BASE_VAR: &str = "LDENV_BASE_FOLDER";
+pub const EXTRA_VAR: &str = "LDENV_EXTRA_FILES";
 pub const ROOT_VAR: &str = "ENV_ROOT_FOLDER";
+/// the 0.7 name of LDENV_EXTRA_FILES
+pub const OLD_EXTRA_VAR: &str = "ENV_EXTRA_FILES";
 
 /// Keys that are ldenv's own: never values.
 fn is_control_key(key: &str) -> bool {
     matches!(
         key,
-        OVERRIDE_VAR | BASE_VAR | EXTRA_VAR | ROOT_VAR | crate::context::VAR
+        OVERRIDE_VAR | BASE_VAR | EXTRA_VAR | ROOT_VAR | OLD_EXTRA_VAR | crate::context::VAR
     )
 }
 
@@ -26,6 +28,7 @@ fn is_control_key(key: &str) -> bool {
 pub enum LoadError {
     Read(PathBuf, String),
     RootFolder(PathBuf),
+    OldExtraFiles(PathBuf),
     MissingFolder {
         var: &'static str,
         declared_in: PathBuf,
@@ -47,9 +50,14 @@ impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LoadError::Read(p, e) => write!(f, "cannot read {}: {}", p.display(), e),
+            LoadError::OldExtraFiles(p) => write!(
+                f,
+                "{}: ENV_EXTRA_FILES is renamed LDENV_EXTRA_FILES",
+                p.display()
+            ),
             LoadError::RootFolder(p) => write!(
                 f,
-                "{}: ENV_ROOT_FOLDER is replaced by ENV_OVERRIDE_FOLDER (that folder decides) or ENV_BASE_FOLDER (that folder fills in)",
+                "{}: ENV_ROOT_FOLDER is replaced by LDENV_OVERRIDE_FOLDER (that folder decides) or LDENV_BASE_FOLDER (that folder fills in)",
                 p.display()
             ),
             LoadError::MissingFolder {
@@ -74,17 +82,17 @@ impl fmt::Display for LoadError {
             ),
             LoadError::BothDeclarations(p) => write!(
                 f,
-                "{} is declared both as ENV_OVERRIDE_FOLDER and ENV_BASE_FOLDER",
+                "{} is declared both as LDENV_OVERRIDE_FOLDER and LDENV_BASE_FOLDER",
                 p.display()
             ),
             LoadError::BaseWithOverride(p) => write!(
                 f,
-                "{} is a base folder but declares an ENV_OVERRIDE_FOLDER",
+                "{} is a base folder but declares an LDENV_OVERRIDE_FOLDER",
                 p.display()
             ),
             LoadError::BaseAlreadyLoaded { base } => write!(
                 f,
-                "{} is this folder's ENV_BASE_FOLDER, but an outer ldenv already loaded it; run the outer command with ldrun",
+                "{} is this folder's LDENV_BASE_FOLDER, but an outer ldenv already loaded it; run the outer command with ldrun",
                 base.display()
             ),
             LoadError::ModelessOuter { file } => write!(
@@ -138,6 +146,8 @@ pub struct Loaded {
     pub folders_read: Vec<PathBuf>,
     /// paths to watch in watch mode
     pub watch: Vec<PathBuf>,
+    /// folders not watched because an outer ldenv loaded them
+    pub not_watched: Vec<PathBuf>,
     /// lines of files that match no assignment
     pub ignored_lines: Vec<(PathBuf, usize)>,
 }
@@ -292,6 +302,9 @@ impl<'a> Loader<'a> {
             if parsed.get(ROOT_VAR).is_some() {
                 return Err(LoadError::RootFolder(path.clone()));
             }
+            if parsed.get(OLD_EXTRA_VAR).is_some() {
+                return Err(LoadError::OldExtraFiles(path.clone()));
+            }
             // an empty value is no declaration (.env.local can cancel the one of .env)
             if let Some(v) = parsed.get(OVERRIDE_VAR) {
                 ff.override_folder = self.declared_folder(OVERRIDE_VAR, path, &dir, v)?;
@@ -334,6 +347,8 @@ impl<'a> Loader<'a> {
         if !self.in_outer(&ff.folder) {
             self.out.watch.extend(ff.candidates.iter().cloned());
             self.out.watch.extend(ff.extras.iter().cloned());
+        } else if !self.out.not_watched.contains(&ff.folder) {
+            self.out.not_watched.push(ff.folder.clone());
         }
         self.check_modeless_outer(&ff.folder)?;
         Ok(ff)
@@ -612,7 +627,7 @@ mod tests {
     fn override_folder_decides() {
         let t = T::new();
         t.w(".env", "K=root\nR=${K}");
-        t.w("pkg/.env", "ENV_OVERRIDE_FOLDER=..\nK=pkg\nP=${K}");
+        t.w("pkg/.env", "LDENV_OVERRIDE_FOLDER=..\nK=pkg\nP=${K}");
         t.w("pkg/.env.m", "K=pkg-m\nONLY=pkg-m");
         let v = t.load("pkg", Some("m"), &[]).unwrap();
         assert_eq!(v["K"], "root"); // the root's .env beats the package's .env.m
@@ -627,7 +642,7 @@ mod tests {
         let t = T::new();
         t.w(".env", "K=root\nG=root");
         t.w(".env.m", "K=root-m");
-        t.w("pkg/.env", "ENV_BASE_FOLDER=..\nK=pkg\nG=pkg");
+        t.w("pkg/.env", "LDENV_BASE_FOLDER=..\nK=pkg\nG=pkg");
         let v = t.load("pkg", Some("m"), &[]).unwrap();
         assert_eq!(v["K"], "root-m"); // a mode file beats a generic one
         assert_eq!(v["G"], "pkg"); // same kind: the package wins
@@ -639,7 +654,7 @@ mod tests {
         t.w("dev/ports.env", "PORT=1\nQ=x");
         t.w(
             "pkg/.env",
-            "ENV_EXTRA_FILES=../dev/ports.env,../missing.env\nURL=h:${PORT}\nPORT=0",
+            "LDENV_EXTRA_FILES=../dev/ports.env,../missing.env\nURL=h:${PORT}\nPORT=0",
         );
         t.w("pkg/.env.local", "PORT=2");
         let v = t.load("pkg", None, &[]).unwrap();
@@ -656,15 +671,15 @@ mod tests {
             t.load("a", None, &[]),
             Err(LoadError::RootFolder(_))
         ));
-        t.w("b/.env", "ENV_OVERRIDE_FOLDER=../nope");
+        t.w("b/.env", "LDENV_OVERRIDE_FOLDER=../nope");
         assert!(matches!(
             t.load("b", None, &[]),
             Err(LoadError::MissingFolder { .. })
         ));
-        t.w("c/.env", "ENV_OVERRIDE_FOLDER=../d");
-        t.w("d/.env", "ENV_OVERRIDE_FOLDER=../c");
+        t.w("c/.env", "LDENV_OVERRIDE_FOLDER=../d");
+        t.w("d/.env", "LDENV_OVERRIDE_FOLDER=../c");
         assert!(matches!(t.load("c", None, &[]), Err(LoadError::Cycle(_))));
-        t.w("e/.env", "ENV_OVERRIDE_FOLDER=..\nENV_BASE_FOLDER=..");
+        t.w("e/.env", "LDENV_OVERRIDE_FOLDER=..\nLDENV_BASE_FOLDER=..");
         assert!(matches!(
             t.load("e", None, &[]),
             Err(LoadError::BothDeclarations(_))
@@ -675,7 +690,7 @@ mod tests {
     fn base_already_loaded_by_an_outer_run() {
         let t = T::new();
         t.w(".env", "K=root");
-        t.w("pkg/.env", "ENV_BASE_FOLDER=..");
+        t.w("pkg/.env", "LDENV_BASE_FOLDER=..");
         let outer_root = Context {
             mode: None,
             folders: vec![t.p("").to_string_lossy().into_owned()],
@@ -699,7 +714,7 @@ mod tests {
         let t = T::new();
         t.w(".env", "K=root");
         t.w(".env.localhost", "K=root-l");
-        t.w("pkg/.env", "ENV_OVERRIDE_FOLDER=..");
+        t.w("pkg/.env", "LDENV_OVERRIDE_FOLDER=..");
         let ctx = Context {
             mode: None,
             folders: vec![t.p("").to_string_lossy().into_owned()],

@@ -3,8 +3,8 @@
 // ldenv crate) against the JavaScript library (dist/index.cjs), on random input:
 //
 // - parse: random .env sources (quotes, comments, \r, U+2028, odd keys);
-// - load: random folder layouts (files in several folders, ENV_OVERRIDE_FOLDER /
-//   ENV_BASE_FOLDER / ENV_EXTRA_FILES declarations, cycles, missing folders, references
+// - load: random folder layouts (files in several folders, LDENV_OVERRIDE_FOLDER /
+//   LDENV_BASE_FOLDER / LDENV_EXTRA_FILES declarations, cycles, missing folders, references
 //   with every operator, self references, cycles), a random environment, mode and
 //   LDENV_CONTEXT; the values, errors, exported context and file lists must agree.
 //
@@ -163,12 +163,13 @@ function layout() {
 			let lines = Array.from({length: int(4)}, () => `${pick(KEYS)}=${value()}`);
 			if (name === '.env' || name === '.env.local') {
 				const d = random();
-				if (d < 0.25) lines.push(`ENV_OVERRIDE_FOLDER=${rel(f, pick(FOLDERS))}`);
-				else if (d < 0.5) lines.push(`ENV_BASE_FOLDER=${rel(f, pick(FOLDERS))}`);
-				else if (d < 0.53) lines.push(`ENV_OVERRIDE_FOLDER=${rel(f, 'missing')}`);
+				if (d < 0.25) lines.push(`LDENV_OVERRIDE_FOLDER=${rel(f, pick(FOLDERS))}`);
+				else if (d < 0.5) lines.push(`LDENV_BASE_FOLDER=${rel(f, pick(FOLDERS))}`);
+				else if (d < 0.53) lines.push(`LDENV_OVERRIDE_FOLDER=${rel(f, 'missing')}`);
 				else if (d < 0.55) lines.push('ENV_ROOT_FOLDER=..');
-				else if (d < 0.6) lines.push(pick(['ENV_OVERRIDE_FOLDER=', 'ENV_BASE_FOLDER=  ']));
-				if (random() < 0.2) lines.push(`ENV_EXTRA_FILES=${rel(f, 'dev/x.env')},${rel(f, 'y.env')}`);
+				else if (d < 0.6) lines.push(pick(['LDENV_OVERRIDE_FOLDER=', 'LDENV_BASE_FOLDER=  ']));
+				if (random() < 0.2)
+					lines.push(`LDENV_EXTRA_FILES=${rel(f, 'dev/x.env')},${rel(f, 'y.env')}`);
 			}
 			files[path.join(f, name)] = lines.join(pick(['\n', '\r\n'])) + '\n';
 		}
@@ -189,7 +190,7 @@ function caseLoad(dir) {
 	if (c < 0.15) env.LDENV_CONTEXT = JSON.stringify({mode: 'm', folders: [dir]});
 	else if (c < 0.25) env.LDENV_CONTEXT = JSON.stringify({mode: null, folders: [dir]});
 	else if (c < 0.3) env.LDENV_CONTEXT = JSON.stringify({mode: 'x', folders: []});
-	if (random() < 0.1) env.ENV_EXTRA_FILES = pick(['y.env', '', 'dev/x.env, nope.env']);
+	if (random() < 0.1) env.LDENV_EXTRA_FILES = pick(['y.env', '', 'dev/x.env, nope.env']);
 	return {env, mode: pick([null, null, 'm', 'local', 'other'])};
 }
 

@@ -14,7 +14,7 @@ The repository root is where the project is configured. Every package whose scri
 
 ```
 # contracts/.env
-ENV_OVERRIDE_FOLDER=..
+LDENV_OVERRIDE_FOLDER=..
 ```
 
 With that line, any variable the root's files set wins over the package's own files, in every mode, even when the root sets it to an empty value. The root's files decide; the package's files are only defaults, used when the root does not set the variable (or when the package is used outside this repository). Running a command from the root (`pnpm contracts:deploy sepolia`) or inside the package (`cd contracts && pnpm deploy sepolia`) gives the same values.
@@ -36,7 +36,7 @@ When a command runs ldenv again (a root script calling a package script), the in
 
 If you prefer each package to be configured on its own, with the root only providing shared defaults:
 
-- in each package, `ENV_BASE_FOLDER=..` instead of `ENV_OVERRIDE_FOLDER=..`: the root's files then fill in, ranked by kind: a mode file beats a generic one (the root's `.env.sepolia` beats the package's `.env`), and between files of the same kind the package wins;
+- in each package, `LDENV_BASE_FOLDER=..` instead of `LDENV_OVERRIDE_FOLDER=..`: the root's files then fill in, ranked by kind: a mode file beats a generic one (the root's `.env.sepolia` beats the package's `.env`), and between files of the same kind the package wins;
 - at the root, run scripts with `ldrun` instead of `ldenv` (same command line, but it loads no file), so that the root's values do not reach the packages as environment;
 - every package script that needs the environment must then run ldenv itself.
 

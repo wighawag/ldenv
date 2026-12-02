@@ -60,25 +60,25 @@ describe('a folder own files (spec 3.2)', () => {
 });
 
 describe('folder declarations (spec 3.3, 3.4)', () => {
-	it('FOLD-001 ENV_OVERRIDE_FOLDER: that folder decides, whatever the mode (folder first)', async () => {
+	it('FOLD-001 LDENV_OVERRIDE_FOLDER: that folder decides, whatever the mode (folder first)', async () => {
 		const s = sandbox();
 		s.write('.env', 'K=root\nG=root');
 		s.write('.env.sepolia', 'S=root-sepolia');
-		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..\nK=pkg\nOWN=pkg');
+		s.write('pkg/.env', 'LDENV_OVERRIDE_FOLDER=..\nK=pkg\nOWN=pkg');
 		s.write('pkg/.env.sepolia', 'K=pkg-sepolia\nS=pkg-sepolia\nG=pkg-sepolia');
 		const env = await envOf(s, ['-m', 'sepolia'], {cwd: 'pkg'});
 		expect(env.K).toBe('root'); // the root .env beats the package .env.sepolia
 		expect(env.S).toBe('root-sepolia');
 		expect(env.G).toBe('root');
 		expect(env.OWN).toBe('pkg');
-		expect('ENV_OVERRIDE_FOLDER' in env).toBe(false);
+		expect('LDENV_OVERRIDE_FOLDER' in env).toBe(false);
 	});
 
-	it('FOLD-002 ENV_BASE_FOLDER: kind first, then the package', async () => {
+	it('FOLD-002 LDENV_BASE_FOLDER: kind first, then the package', async () => {
 		const s = sandbox();
 		s.write('.env', 'K=root\nG=root\nONLY_ROOT=r');
 		s.write('.env.sepolia', 'K=root-sepolia');
-		s.write('pkg/.env', 'ENV_BASE_FOLDER=..\nK=pkg\nG=pkg');
+		s.write('pkg/.env', 'LDENV_BASE_FOLDER=..\nK=pkg\nG=pkg');
 		s.write('pkg/.env.local', 'L=pkg-local');
 		s.write('.env.local', 'L=root-local');
 		const env = await envOf(s, ['-m', 'sepolia'], {cwd: 'pkg'});
@@ -86,20 +86,20 @@ describe('folder declarations (spec 3.3, 3.4)', () => {
 		expect(env.G).toBe('pkg'); // same kind: the package
 		expect(env.L).toBe('pkg-local');
 		expect(env.ONLY_ROOT).toBe('r');
-		expect('ENV_BASE_FOLDER' in env).toBe(false);
+		expect('LDENV_BASE_FOLDER' in env).toBe(false);
 	});
 
 	it('FOLD-003 the environment beats the override folder', async () => {
 		const s = sandbox();
 		s.write('.env', 'K=root');
-		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..');
+		s.write('pkg/.env', 'LDENV_OVERRIDE_FOLDER=..');
 		expect((await envOf(s, [], {cwd: 'pkg', env: {K: ''}})).K).toBe('');
 	});
 
 	it('FOLD-004 an empty value in the override folder still wins', async () => {
 		const s = sandbox();
 		s.write('.env', 'SECRET=');
-		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..');
+		s.write('pkg/.env', 'LDENV_OVERRIDE_FOLDER=..');
 		s.write('pkg/.env.local', 'SECRET=mine');
 		expect((await envOf(s, [], {cwd: 'pkg'})).SECRET).toBe('');
 	});
@@ -107,9 +107,12 @@ describe('folder declarations (spec 3.3, 3.4)', () => {
 	it('FOLD-005 chains: an override folder with its own override and base', async () => {
 		const s = sandbox();
 		s.write('top/.env', 'K=top');
-		s.write('top/mid/.env', 'ENV_OVERRIDE_FOLDER=..\nENV_BASE_FOLDER=../../shared\nK=mid\nM=mid');
+		s.write(
+			'top/mid/.env',
+			'LDENV_OVERRIDE_FOLDER=..\nLDENV_BASE_FOLDER=../../shared\nK=mid\nM=mid',
+		);
 		s.write('shared/.env', 'M=shared\nSH=shared');
-		s.write('top/mid/pkg/.env', 'ENV_OVERRIDE_FOLDER=..\nK=pkg\nM=pkg\nSH=pkg\nP=pkg');
+		s.write('top/mid/pkg/.env', 'LDENV_OVERRIDE_FOLDER=..\nK=pkg\nM=pkg\nSH=pkg\nP=pkg');
 		const env = await envOf(s, [], {cwd: 'top/mid/pkg'});
 		expect([env.K, env.M, env.SH, env.P]).toEqual(['top', 'mid', 'shared', 'pkg']);
 	});
@@ -118,8 +121,8 @@ describe('folder declarations (spec 3.3, 3.4)', () => {
 		const s = sandbox();
 		s.write('a/.env', 'K=a');
 		s.write('b/.env', 'K=b');
-		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=../a');
-		s.write('pkg/.env.local', 'ENV_OVERRIDE_FOLDER=../b');
+		s.write('pkg/.env', 'LDENV_OVERRIDE_FOLDER=../a');
+		s.write('pkg/.env.local', 'LDENV_OVERRIDE_FOLDER=../b');
 		expect((await envOf(s, [], {cwd: 'pkg'})).K).toBe('b');
 	});
 
@@ -128,31 +131,31 @@ describe('folder declarations (spec 3.3, 3.4)', () => {
 		const cases: [string, string, RegExp][] = [
 			[
 				'm',
-				'ENV_OVERRIDE_FOLDER=../nope',
-				/^ldenv: ENV_OVERRIDE_FOLDER declared in .*m\/\.env is not a folder: .*nope\n$/,
+				'LDENV_OVERRIDE_FOLDER=../nope',
+				/^ldenv: LDENV_OVERRIDE_FOLDER declared in .*m\/\.env is not a folder: .*nope\n$/,
 			],
 			[
 				'c1',
-				'ENV_OVERRIDE_FOLDER=../c2',
+				'LDENV_OVERRIDE_FOLDER=../c2',
 				/^ldenv: cycle in folder declarations: .*c1 -> .*c2 -> .*c1\n$/,
 			],
 			[
 				'both',
-				'ENV_OVERRIDE_FOLDER=..\nENV_BASE_FOLDER=..',
-				/^ldenv: .* is declared both as ENV_OVERRIDE_FOLDER and ENV_BASE_FOLDER\n$/,
+				'LDENV_OVERRIDE_FOLDER=..\nLDENV_BASE_FOLDER=..',
+				/^ldenv: .* is declared both as LDENV_OVERRIDE_FOLDER and LDENV_BASE_FOLDER\n$/,
 			],
 			[
 				'bo',
-				'ENV_BASE_FOLDER=../c2',
-				/^ldenv: .*c2 is a base folder but declares an ENV_OVERRIDE_FOLDER\n$/,
+				'LDENV_BASE_FOLDER=../c2',
+				/^ldenv: .*c2 is a base folder but declares an LDENV_OVERRIDE_FOLDER\n$/,
 			],
 			[
 				'root',
 				'ENV_ROOT_FOLDER=..',
-				/^ldenv: .*root\/\.env: ENV_ROOT_FOLDER is replaced by ENV_OVERRIDE_FOLDER \(that folder decides\) or ENV_BASE_FOLDER \(that folder fills in\)\n$/,
+				/^ldenv: .*root\/\.env: ENV_ROOT_FOLDER is replaced by LDENV_OVERRIDE_FOLDER \(that folder decides\) or LDENV_BASE_FOLDER \(that folder fills in\)\n$/,
 			],
 		];
-		s.write('c2/.env', 'ENV_OVERRIDE_FOLDER=../c1');
+		s.write('c2/.env', 'LDENV_OVERRIDE_FOLDER=../c1');
 		for (const [dir, content, err] of cases) {
 			s.write(`${dir}/.env`, content);
 			const r = await s.run(['probe'], {cwd: dir});
@@ -165,7 +168,7 @@ describe('folder declarations (spec 3.3, 3.4)', () => {
 		const s = sandbox();
 		s.write('.env', 'K=root');
 		s.mkdir('pkg');
-		const env = await envOf(s, [], {cwd: 'pkg', env: {ENV_OVERRIDE_FOLDER: '..'}});
+		const env = await envOf(s, [], {cwd: 'pkg', env: {LDENV_OVERRIDE_FOLDER: '..'}});
 		expect('K' in env).toBe(false);
 	});
 });
@@ -174,20 +177,20 @@ describe('folder declarations: empty values (spec 3.3)', () => {
 	it('FOLD-009 an empty declaration is no declaration (.env.local cancels .env)', async () => {
 		const s = sandbox();
 		s.write('.env', 'K=root');
-		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..\nK=pkg');
-		s.write('pkg/.env.local', 'ENV_OVERRIDE_FOLDER=');
+		s.write('pkg/.env', 'LDENV_OVERRIDE_FOLDER=..\nK=pkg');
+		s.write('pkg/.env.local', 'LDENV_OVERRIDE_FOLDER=');
 		expect((await envOf(s, [], {cwd: 'pkg'})).K).toBe('pkg');
-		s.write('pkg2/.env', 'ENV_BASE_FOLDER=  \nK=pkg2');
+		s.write('pkg2/.env', 'LDENV_BASE_FOLDER=  \nK=pkg2');
 		expect((await envOf(s, [], {cwd: 'pkg2'})).K).toBe('pkg2');
 	});
 });
 
 describe('nested runs (spec 3.5)', () => {
-	it('NEST-001 with ENV_OVERRIDE_FOLDER a direct run and a run through the root agree', async () => {
+	it('NEST-001 with LDENV_OVERRIDE_FOLDER a direct run and a run through the root agree', async () => {
 		const s = sandbox();
 		s.write('.env', 'K=root\nURL=http://${HOST:-localhost}');
 		s.write('.env.sepolia', 'S=root-sepolia');
-		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..\nK=pkg\nHOST=pkg-host\nOWN=${K}');
+		s.write('pkg/.env', 'LDENV_OVERRIDE_FOLDER=..\nK=pkg\nHOST=pkg-host\nOWN=${K}');
 		s.write('pkg/.env.sepolia', 'S=pkg-sepolia\nM=pkg-sepolia');
 		const keys = ['K', 'URL', 'S', 'M', 'HOST', 'OWN', 'MODE'];
 		const direct = await envOf(s, ['-m', 'sepolia'], {cwd: 'pkg'});
@@ -206,23 +209,23 @@ describe('nested runs (spec 3.5)', () => {
 		expect(probeOf(r).env.K).toBe('root');
 	});
 
-	it('NEST-003 ENV_BASE_FOLDER already loaded by an outer run in another folder is an error', async () => {
+	it('NEST-003 LDENV_BASE_FOLDER already loaded by an outer run in another folder is an error', async () => {
 		const s = sandbox();
 		s.write('.env', 'K=root');
-		s.write('pkg/.env', 'ENV_BASE_FOLDER=..');
+		s.write('pkg/.env', 'LDENV_BASE_FOLDER=..');
 		const r = await s.run(['-P', 'sh', '-c', 'cd pkg && ldenv probe']);
 		expect(r.code).toBe(2);
 		expect(r.stderr).toBe(
-			`ldenv: ${s.root} is this folder's ENV_BASE_FOLDER, but an outer ldenv already loaded it; run the outer command with ldrun\n`,
+			`ldenv: ${s.root} is this folder's LDENV_BASE_FOLDER, but an outer ldenv already loaded it; run the outer command with ldrun\n`,
 		);
 		const ok = await s.run(['-P', 'sh', '-c', 'cd pkg && ldenv probe'], {ldrun: true});
 		expect(probeOf(ok).env.K).toBe('root');
 	});
 
-	it('NEST-004 nesting in the same folder is fine with ENV_BASE_FOLDER', async () => {
+	it('NEST-004 nesting in the same folder is fine with LDENV_BASE_FOLDER', async () => {
 		const s = sandbox();
 		s.write('.env', 'K=root');
-		s.write('pkg/.env', 'ENV_BASE_FOLDER=..\nP=1');
+		s.write('pkg/.env', 'LDENV_BASE_FOLDER=..\nP=1');
 		const r = await s.run(['-P', 'sh', '-c', 'ldenv probe'], {cwd: 'pkg'});
 		expect(r.code).toBe(0);
 		expect(probeOf(r).env.K).toBe('root');
@@ -232,7 +235,7 @@ describe('nested runs (spec 3.5)', () => {
 		const s = sandbox();
 		s.write('.env', 'K=root');
 		s.write('.env.localhost', 'K=root-localhost');
-		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..');
+		s.write('pkg/.env', 'LDENV_OVERRIDE_FOLDER=..');
 		const r = await s.run(['-P', 'sh', '-c', 'cd pkg && ldenv -m localhost probe']);
 		expect(r.code).toBe(2);
 		expect(r.stderr).toBe(

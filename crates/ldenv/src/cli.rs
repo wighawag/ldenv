@@ -34,8 +34,8 @@ Arguments:
   @@           (a lone @@, ending a package.json script) the next argument is the mode
   @@NAME       the value of NAME; @@{{NAME:-default}}, @@{{A,B}}, @@{{X_@@MODE}}
 
-Files, in increasing precedence: .env, ENV_EXTRA_FILES, .env.local, .env.<mode>,
-.env.<mode>.local, then the environment. ENV_OVERRIDE_FOLDER / ENV_BASE_FOLDER in .env
+Files, in increasing precedence: .env, LDENV_EXTRA_FILES, .env.local, .env.<mode>,
+.env.<mode>.local, then the environment. LDENV_OVERRIDE_FOLDER / LDENV_BASE_FOLDER in .env
 relate a package to another folder. See https://github.com/wighawag/ldenv#readme
 "
     )

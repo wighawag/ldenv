@@ -17,7 +17,7 @@ export function setupTestEnv() {
 		delete process.env.MODE;
 		delete process.env.MODE_ENV;
 		delete process.env.ENV_ROOT_FOLDER;
-		delete process.env.ENV_EXTRA_FILES;
+		delete process.env.LDENV_EXTRA_FILES;
 		delete process.env.LDENV_CONTEXT;
 	});
 

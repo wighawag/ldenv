@@ -40,7 +40,7 @@ export type LoadEnvResult = {
 	env: Record<string, string>;
 	/** Absolute paths of the files read (each folder's in precedence order, an override folder's first) */
 	loadedFiles: string[];
-	/** Absolute paths declared by `ENV_EXTRA_FILES`, whether they exist or not */
+	/** Absolute paths declared by `LDENV_EXTRA_FILES`, whether they exist or not */
 	extraFiles: string[];
 	/** Folders at least one file was read from */
 	folders: string[];
@@ -132,7 +132,7 @@ export function loadEnvWithInfo(config?: Config): LoadEnvResult {
 }
 
 /**
- * Loads `.env`, `ENV_EXTRA_FILES`, `.env.local`, `.env.<mode>`, `.env.<mode>.local`
+ * Loads `.env`, `LDENV_EXTRA_FILES`, `.env.local`, `.env.<mode>`, `.env.<mode>.local`
  * (and the declared override / base folders), writes the values into `process.env`
  * (the environment wins) and returns them.
  *

@@ -5,8 +5,8 @@
 //     `@=NAME=value` moved before the command as `NAME=value`; the `@:` and `:NAME:`
 //     forms of `@@` rewritten to `@@{...}`; `~~ @@` at the end to `@@`; a trailing
 //     `~~` dropped;
-//   - in .env files: ENV_ROOT_FOLDER renamed ENV_OVERRIDE_FOLDER;
-//   - when the root has .env files: ENV_OVERRIDE_FOLDER=.. declared in each package
+//   - in .env files: ENV_ROOT_FOLDER renamed LDENV_OVERRIDE_FOLDER;
+//   - when the root has .env files: LDENV_OVERRIDE_FOLDER=.. declared in each package
 //     whose scripts run ldenv (creating its .env if needed), and the zellij session
 //     launchers (`ldenv ... zellij`) switched to ldrun.
 //
@@ -82,7 +82,7 @@ function collect(lib, version) {
 		for (const mode of modesOf(dir)) {
 			const saved = {...process.env};
 			const cwd = process.cwd();
-			for (const k of ['MODE', 'MODE_ENV', 'ENV_ROOT_FOLDER', 'ENV_EXTRA_FILES', 'LDENV_CONTEXT'])
+			for (const k of ['MODE', 'MODE_ENV', 'ENV_ROOT_FOLDER', 'LDENV_EXTRA_FILES', 'LDENV_CONTEXT'])
 				delete process.env[k];
 			let r;
 			try {
@@ -324,16 +324,24 @@ for (const file of files) {
 		if (next !== text) write(file, next, 'ldenv commands rewritten');
 	} else if (/^\.env(\..*)?$/.test(base)) {
 		const text = fs.readFileSync(file, 'utf8');
+		if (/^\s*(export\s+)?ENV_EXTRA_FILES\s*=/m.test(text) && !dryRun) {
+			fs.writeFileSync(
+				file,
+				text.replace(/^(\s*(?:export\s+)?)ENV_EXTRA_FILES(\s*=)/m, '$1LDENV_EXTRA_FILES$2'),
+			);
+		}
+		if (/^\s*(export\s+)?ENV_EXTRA_FILES\s*=/m.test(text))
+			changes.push(`${path.relative(project, file)}: ENV_EXTRA_FILES -> LDENV_EXTRA_FILES`);
 		if (/^\s*(export\s+)?ENV_ROOT_FOLDER\s*=/m.test(text)) {
 			let next = text.replace(
 				/^(\s*(?:export\s+)?)ENV_ROOT_FOLDER(\s*=)/m,
-				'$1ENV_OVERRIDE_FOLDER$2',
+				'$1LDENV_OVERRIDE_FOLDER$2',
 			);
 			next = next.replace(
 				/^#.*child folder's vars takes precedence.*$/m,
 				"# the root folder's files decide; this package's files are defaults (ldenv 0.8)",
 			);
-			write(file, next, 'ENV_ROOT_FOLDER -> ENV_OVERRIDE_FOLDER');
+			write(file, next, 'ENV_ROOT_FOLDER -> LDENV_OVERRIDE_FOLDER');
 		}
 	}
 }
@@ -352,10 +360,10 @@ if (rootHasEnv) {
 		});
 		if (declares) continue;
 		const rel = path.relative(dir, project) || '.';
-		const line = `# the root folder's files decide; this package's files are defaults (ldenv 0.8)\nENV_OVERRIDE_FOLDER=${rel}\n`;
+		const line = `# the root folder's files decide; this package's files are defaults (ldenv 0.8)\nLDENV_OVERRIDE_FOLDER=${rel}\n`;
 		if (fs.existsSync(env))
-			write(env, line + fs.readFileSync(env, 'utf8'), `declares ENV_OVERRIDE_FOLDER=${rel}`);
-		else write(env, line, `created, declares ENV_OVERRIDE_FOLDER=${rel}`);
+			write(env, line + fs.readFileSync(env, 'utf8'), `declares LDENV_OVERRIDE_FOLDER=${rel}`);
+		else write(env, line, `created, declares LDENV_OVERRIDE_FOLDER=${rel}`);
 	}
 }
 
@@ -370,9 +378,9 @@ if (compare && !dryRun) {
 	const SKIPKEYS = [
 		'MODE',
 		'ENV_ROOT_FOLDER',
-		'ENV_OVERRIDE_FOLDER',
+		'LDENV_OVERRIDE_FOLDER',
 		'LDENV_CONTEXT',
-		'ENV_EXTRA_FILES',
+		'LDENV_EXTRA_FILES',
 	];
 	for (const [label, a] of after) {
 		const b = before.get(label) ?? {env: {}};

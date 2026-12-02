@@ -8,12 +8,12 @@ setupTestEnv();
 
 // The template's layout: <checkout>/dev/ports.env (committed defaults),
 // <checkout>/.localup/env (generated, may be missing), <checkout>/<pkg>/.env.
-describe('ENV_EXTRA_FILES', () => {
+describe('LDENV_EXTRA_FILES', () => {
 	let root: string;
 	let pkg: string;
 
 	beforeEach(() => {
-		delete process.env.ENV_EXTRA_FILES;
+		delete process.env.LDENV_EXTRA_FILES;
 		root = createTempDir();
 		pkg = path.join(root, 'pkg');
 		fs.mkdirSync(pkg, {recursive: true});
@@ -24,14 +24,14 @@ describe('ENV_EXTRA_FILES', () => {
 		cleanupTempDir(root);
 	});
 
-	const TEMPLATE_DECL = 'ENV_EXTRA_FILES=../dev/ports.env,../.localup/env';
+	const TEMPLATE_DECL = 'LDENV_EXTRA_FILES=../dev/ports.env,../.localup/env';
 
 	describe('precedence', () => {
 		it('EXTRA-001: .env < extra < .env.local < .env.<mode> < .env.<mode>.local < process env', () => {
 			createEnvFile(
 				pkg,
 				'.env',
-				`ENV_EXTRA_FILES=../extra.env\nA=env\nB=env\nC=env\nD=env\nE=env\nF=env`,
+				`LDENV_EXTRA_FILES=../extra.env\nA=env\nB=env\nC=env\nD=env\nE=env\nF=env`,
 			);
 			createEnvFile(root, 'extra.env', 'A=extra\nB=extra\nC=extra\nD=extra\nE=extra\nF=extra');
 			createEnvFile(pkg, '.env.local', 'C=local\nD=local\nE=local\nF=local');
@@ -50,7 +50,7 @@ describe('ENV_EXTRA_FILES', () => {
 		});
 
 		it('EXTRA-002: a key only in .env stays, a key only in the extra file is added', () => {
-			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../extra.env\nONLY_ENV=1`);
+			createEnvFile(pkg, '.env', `LDENV_EXTRA_FILES=../extra.env\nONLY_ENV=1`);
 			createEnvFile(root, 'extra.env', 'ONLY_EXTRA=2');
 
 			const env = loadEnv();
@@ -66,7 +66,7 @@ describe('ENV_EXTRA_FILES', () => {
 			createEnvFile(
 				pkg,
 				'.env',
-				`ENV_EXTRA_FILES=../extra.env\nURL=http://localhost:\${PORT_RPC:-8545}`,
+				`LDENV_EXTRA_FILES=../extra.env\nURL=http://localhost:\${PORT_RPC:-8545}`,
 			);
 			createEnvFile(root, 'extra.env', 'PORT_RPC=29280');
 
@@ -74,7 +74,7 @@ describe('ENV_EXTRA_FILES', () => {
 		});
 
 		it('EXTRA-011: ${X:-d} in .env.<mode> resolves to the extra file value', () => {
-			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../extra.env`);
+			createEnvFile(pkg, '.env', `LDENV_EXTRA_FILES=../extra.env`);
 			createEnvFile(pkg, '.env.localhost', `URL=http://localhost:\${PORT_RPC:-8545}`);
 			createEnvFile(root, 'extra.env', 'PORT_RPC=29280');
 
@@ -136,7 +136,7 @@ describe('ENV_EXTRA_FILES', () => {
 		});
 
 		it('EXTRA-016: references between extra files see the final values', () => {
-			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../a.env,../b.env`);
+			createEnvFile(pkg, '.env', `LDENV_EXTRA_FILES=../a.env,../b.env`);
 			createEnvFile(root, 'a.env', 'A=1');
 			createEnvFile(root, 'b.env', 'B=2\nA=3');
 
@@ -149,7 +149,7 @@ describe('ENV_EXTRA_FILES', () => {
 
 	describe('files', () => {
 		it('EXTRA-020: a missing extra file is silently ignored', () => {
-			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../nope.env,../also/missing.env\nKEY=value`);
+			createEnvFile(pkg, '.env', `LDENV_EXTRA_FILES=../nope.env,../also/missing.env\nKEY=value`);
 
 			const result = loadEnvWithInfo();
 
@@ -158,7 +158,7 @@ describe('ENV_EXTRA_FILES', () => {
 		});
 
 		it('EXTRA-021: with two extra files the later wins', () => {
-			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../a.env,../b.env`);
+			createEnvFile(pkg, '.env', `LDENV_EXTRA_FILES=../a.env,../b.env`);
 			createEnvFile(root, 'a.env', 'KEY=a\nONLY_A=a');
 			createEnvFile(root, 'b.env', 'KEY=b');
 
@@ -169,15 +169,15 @@ describe('ENV_EXTRA_FILES', () => {
 		});
 
 		it('EXTRA-022: paths in .env are relative to the declaring file', () => {
-			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../dev/ports.env`);
+			createEnvFile(pkg, '.env', `LDENV_EXTRA_FILES=../dev/ports.env`);
 			createEnvFile(root, 'dev/ports.env', 'PORT_RPC=8545');
 
 			expect(loadEnv().PORT_RPC).toBe('8545');
 		});
 
 		it('EXTRA-023: a declaration in .env.local wins over the one in .env', () => {
-			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../a.env`);
-			createEnvFile(pkg, '.env.local', `ENV_EXTRA_FILES=../b.env`);
+			createEnvFile(pkg, '.env', `LDENV_EXTRA_FILES=../a.env`);
+			createEnvFile(pkg, '.env.local', `LDENV_EXTRA_FILES=../b.env`);
 			createEnvFile(root, 'a.env', 'KEY=a');
 			createEnvFile(root, 'b.env', 'KEY=b');
 
@@ -188,29 +188,29 @@ describe('ENV_EXTRA_FILES', () => {
 		});
 
 		it('EXTRA-024: paths from the process env are relative to the current directory', () => {
-			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../a.env`);
+			createEnvFile(pkg, '.env', `LDENV_EXTRA_FILES=../a.env`);
 			createEnvFile(root, 'a.env', 'KEY=a');
 			createEnvFile(pkg, 'sub/b.env', 'KEY=b');
-			process.env.ENV_EXTRA_FILES = 'sub/b.env';
+			process.env.LDENV_EXTRA_FILES = 'sub/b.env';
 
 			const env = loadEnv();
 
 			expect(env.KEY).toBe('b');
-			expect(process.env.ENV_EXTRA_FILES).toBe('sub/b.env'); // left as set
+			expect(process.env.LDENV_EXTRA_FILES).toBe('sub/b.env'); // left as set
 		});
 
-		it('EXTRA-025: an empty process ENV_EXTRA_FILES disables the files declared in .env', () => {
-			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../a.env\nKEY=env`);
+		it('EXTRA-025: an empty process LDENV_EXTRA_FILES disables the files declared in .env', () => {
+			createEnvFile(pkg, '.env', `LDENV_EXTRA_FILES=../a.env\nKEY=env`);
 			createEnvFile(root, 'a.env', 'KEY=a');
-			process.env.ENV_EXTRA_FILES = '';
+			process.env.LDENV_EXTRA_FILES = '';
 
 			const env = loadEnv();
 
 			expect(env.KEY).toBe('env');
-			expect(process.env.ENV_EXTRA_FILES).toBe('');
+			expect(process.env.LDENV_EXTRA_FILES).toBe('');
 		});
 
-		it('EXTRA-026: extraFiles lists the absolute paths; ENV_EXTRA_FILES is not exported', () => {
+		it('EXTRA-026: extraFiles lists the absolute paths; LDENV_EXTRA_FILES is not exported', () => {
 			createEnvFile(pkg, '.env', TEMPLATE_DECL);
 
 			const info = loadEnvWithInfo();
@@ -219,8 +219,8 @@ describe('ENV_EXTRA_FILES', () => {
 				path.join(root, 'dev', 'ports.env'),
 				path.join(root, '.localup', 'env'),
 			]);
-			expect(info.env.ENV_EXTRA_FILES).toBeUndefined();
-			expect(process.env.ENV_EXTRA_FILES).toBeUndefined();
+			expect(info.env.LDENV_EXTRA_FILES).toBeUndefined();
+			expect(process.env.LDENV_EXTRA_FILES).toBeUndefined();
 		});
 
 		it('EXTRA-027: loadedFiles includes the extra files that exist, in load order', () => {
@@ -241,8 +241,8 @@ describe('ENV_EXTRA_FILES', () => {
 			]);
 		});
 
-		it('EXTRA-029: a declared ENV_EXTRA_FILES is not expanded', () => {
-			createEnvFile(pkg, '.env', 'DIR=dev\nENV_EXTRA_FILES=../$DIR/ports.env');
+		it('EXTRA-029: a declared LDENV_EXTRA_FILES is not expanded', () => {
+			createEnvFile(pkg, '.env', 'DIR=dev\nLDENV_EXTRA_FILES=../$DIR/ports.env');
 			createEnvFile(root, 'dev/ports.env', 'PORT_RPC=8545');
 
 			const env = loadEnv();
@@ -259,14 +259,14 @@ describe('ENV_EXTRA_FILES', () => {
 
 			expect(result.env.PARENT).toBeUndefined();
 			expect(result.extraFiles).toStrictEqual([]);
-			expect(result.env.ENV_EXTRA_FILES).toBeUndefined();
-			expect(process.env.ENV_EXTRA_FILES).toBeUndefined();
+			expect(result.env.LDENV_EXTRA_FILES).toBeUndefined();
+			expect(process.env.LDENV_EXTRA_FILES).toBeUndefined();
 		});
 	});
 
 	describe('a key present in the process env wins, even when empty', () => {
 		it('EXTRA-030: an empty process value beats a .env value and an extra file value', () => {
-			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../extra.env\nA=env\nB=env`);
+			createEnvFile(pkg, '.env', `LDENV_EXTRA_FILES=../extra.env\nA=env\nB=env`);
 			createEnvFile(root, 'extra.env', 'B=extra');
 			process.env.A = '';
 			process.env.B = '';
@@ -300,7 +300,7 @@ describe('ENV_EXTRA_FILES', () => {
 		});
 
 		it('EXTRA-033: a reference to a key present in the process env sees the process value', () => {
-			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../extra.env\nURL=http://h:\${PORT_RPC}`);
+			createEnvFile(pkg, '.env', `LDENV_EXTRA_FILES=../extra.env\nURL=http://h:\${PORT_RPC}`);
 			createEnvFile(root, 'extra.env', 'PORT_RPC=8545');
 			process.env.PORT_RPC = '1234';
 

@@ -39,7 +39,7 @@ After the options, arguments of the form `NAME=value` (NAME matching `[A-Za-z_][
 
 - They are evaluated after the mode is resolved and the files are loaded, left to right, each value with `@@` substitution (unless `-P`); a later assignment sees an earlier one.
 - They set the variable for every command of the run, above the files AND the environment. They are not visible to `${X}` in files.
-- They cannot set the mode variable, `ENV_OVERRIDE_FOLDER`, `ENV_BASE_FOLDER`, `ENV_EXTRA_FILES` or a name starting with `LDENV_` (error).
+- They cannot set the mode variable, `LDENV_OVERRIDE_FOLDER`, `LDENV_BASE_FOLDER`, `LDENV_EXTRA_FILES` or a name starting with `LDENV_` (error).
 
 ### 1.3 Commands and sequences
 
@@ -101,18 +101,18 @@ A file that exists but cannot be read is an error: `ldenv: cannot read <path>: <
 
 ### 3.2 A folder's own files
 
-For folder F, in increasing precedence: [`defaultEnvFile`, library only], `.env`, the files of F's `ENV_EXTRA_FILES` (in list order), `.env.local`, then with a mode `.env.<mode>`, `.env.<mode>.local`. Missing files are skipped.
+For folder F, in increasing precedence: [`defaultEnvFile`, library only], `.env`, the files of F's `LDENV_EXTRA_FILES` (in list order), `.env.local`, then with a mode `.env.<mode>`, `.env.<mode>.local`. Missing files are skipped.
 
-`ENV_EXTRA_FILES` of F: declared by F's `.env`, then `.env.local` (`.env.local` wins), comma-separated, each item trimmed, empty items dropped, each path relative to the declaring file's folder. For the starting folder of a run outside a chain only, a value in the environment is a declaration that replaces the files' (relative to the current directory; an empty value declares an empty list). Inside a chain it is an ordinary variable (the outer's values already reach this run as environment).
+`LDENV_EXTRA_FILES` of F: declared by F's `.env`, then `.env.local` (`.env.local` wins), comma-separated, each item trimmed, empty items dropped, each path relative to the declaring file's folder. For the starting folder of a run outside a chain only, a value in the environment is a declaration that replaces the files' (relative to the current directory; an empty value declares an empty list). Inside a chain it is an ordinary variable (the outer's values already reach this run as environment).
 
 ### 3.3 Folder declarations
 
 In F's `.env` or `.env.local` (`.env.local` wins), relative to the declaring file:
 
-- `ENV_OVERRIDE_FOLDER=<folder>`: the result of that folder (3.4) beats F's files.
-- `ENV_BASE_FOLDER=<folder>`: that folder's files are merged with F's by kind (3.4).
+- `LDENV_OVERRIDE_FOLDER=<folder>`: the result of that folder (3.4) beats F's files.
+- `LDENV_BASE_FOLDER=<folder>`: that folder's files are merged with F's by kind (3.4).
 
-Rules: an empty value is no declaration (so `.env.local` can cancel the one of `.env`); a declared folder that does not exist is an error; a cycle is an error naming the folders; one folder declared as both is an error; a base folder that itself declares an override is an error. `ENV_ROOT_FOLDER` in a file is an error (`ldenv: ENV_ROOT_FOLDER is replaced by ENV_OVERRIDE_FOLDER (that folder decides) or ENV_BASE_FOLDER (that folder fills in)`). Declarations are never passed to the command, nor visible to `${X}`, nor to `@@`.
+Rules: an empty value is no declaration (so `.env.local` can cancel the one of `.env`); a declared folder that does not exist is an error; a cycle is an error naming the folders; one folder declared as both is an error; a base folder that itself declares an override is an error. `ENV_ROOT_FOLDER` in a file is an error (`ldenv: ENV_ROOT_FOLDER is replaced by LDENV_OVERRIDE_FOLDER (that folder decides) or LDENV_BASE_FOLDER (that folder fills in)`), and so is `ENV_EXTRA_FILES`, the 0.7 name of `LDENV_EXTRA_FILES` (`ldenv: <file>: ENV_EXTRA_FILES is renamed LDENV_EXTRA_FILES`). Declarations are never passed to the command, nor visible to `${X}`, nor to `@@`.
 
 ### 3.4 The result of a folder
 
@@ -125,7 +125,7 @@ The result of folder F (with mode M) is a set of values, computed as layers from
 
 A folder reached twice (through two declarations) contributes at both positions; the higher one wins for every key it defines.
 
-The command's environment is: the environment, plus every key of the result of the current folder (except the declarations `ENV_OVERRIDE_FOLDER`, `ENV_BASE_FOLDER`, `ENV_EXTRA_FILES`), plus `LDENV_CONTEXT` (2.3), plus the assignments (1.2).
+The command's environment is: the environment, plus every key of the result of the current folder (except the declarations `LDENV_OVERRIDE_FOLDER`, `LDENV_BASE_FOLDER`, `LDENV_EXTRA_FILES`), plus `LDENV_CONTEXT` (2.3), plus the assignments (1.2).
 
 `ldrun` computes nothing of this: the command's environment is the environment, plus the mode variable, `LDENV_CONTEXT` (with `folders` from the outer context only) and the assignments.
 
@@ -133,8 +133,8 @@ The command's environment is: the environment, plus every key of the result of t
 
 An ldenv run by a command of another ldenv sees the outer's values as environment, so they win (3.4 step 3). Consequently:
 
-- A package declaring `ENV_OVERRIDE_FOLDER=<root>` gets the same values whether it runs directly or through an ldenv at the root (same mode).
-- A package declaring `ENV_BASE_FOLDER=<B>` run by an outer ldenv in ANOTHER folder that read files from B (B is in the outer's `folders`) is an error: `ldenv: <B> is this folder's ENV_BASE_FOLDER, but an outer ldenv already loaded it; run the outer command with ldrun`. An outer run in the same folder is not a conflict.
+- A package declaring `LDENV_OVERRIDE_FOLDER=<root>` gets the same values whether it runs directly or through an ldenv at the root (same mode).
+- A package declaring `LDENV_BASE_FOLDER=<B>` run by an outer ldenv in ANOTHER folder that read files from B (B is in the outer's `folders`) is an error: `ldenv: <B> is this folder's LDENV_BASE_FOLDER, but an outer ldenv already loaded it; run the outer command with ldrun`. An outer run in the same folder is not a conflict.
 
 ## 4. Expansion
 
@@ -165,7 +165,7 @@ In every argument of every command (not the command name itself) and in assignme
 ## 6. Watch mode (`ldenv -w`)
 
 - The command (or sequence) runs; when a watched file changes, the running command is stopped, the files are loaded again from the base environment, and the command (sequence) starts again from its first command.
-- Watched: the candidate files (2.2) of the current folder and of every declared folder, recursively, existing or not, and the extra files, each by its own path (a missing file or folder is watched until it appears), EXCEPT folders listed in `LDENV_CONTEXT.folders` (their values come from the outer run). The watch set is recomputed at every reload. Events are debounced 200 ms.
+- Watched: the candidate files (2.2) of the current folder and of every declared folder, recursively, existing or not, and the extra files, each by its own path (a missing file or folder is watched until it appears), EXCEPT folders listed in `LDENV_CONTEXT.folders` (their values come from the outer run, as environment: a reload could not change them); for each such folder ldenv prints once `ldenv: <folder> was loaded by an outer ldenv: a change to its files needs a restart of the outer command (run it with ldrun to have them watched here)`. The watch set is recomputed at every reload. Events are debounced 200 ms.
 - Stopping: the command runs in its own process group; SIGTERM to the group, then SIGKILL to what is left of the group once it is empty or after 5 s. On Linux the command also gets `PR_SET_PDEATHSIG` (SIGKILL). On Windows, `taskkill /T /F` on the command's tree.
 - Terminal: when ldenv's process group is the terminal's foreground group, the command's group is made the foreground group (before the command starts) while it runs: it reads the terminal and gets Ctrl+C directly. When the command dies of SIGINT or SIGQUIT and no reload is pending, ldenv takes the terminal back and dies of the same signal. Ctrl+Z (job control) is not supported in watch mode.
 - An error while loading watches the files that loading reached, so fixing the faulty file reloads.

@@ -220,9 +220,9 @@ describe('assignments (spec 1.2)', () => {
 		const s = sandbox();
 		for (const name of [
 			'MODE',
-			'ENV_OVERRIDE_FOLDER',
-			'ENV_BASE_FOLDER',
-			'ENV_EXTRA_FILES',
+			'LDENV_OVERRIDE_FOLDER',
+			'LDENV_BASE_FOLDER',
+			'LDENV_EXTRA_FILES',
 			'LDENV_CONTEXT',
 			'LDENV_X',
 		]) {

@@ -5,7 +5,7 @@ import {loadEnvWithInfo} from '../../src/index';
 import {loadEnvWithInfo as loadEnvWithInfo060} from 'ldenv-0.6.0';
 import {getFixturePath} from '../setup';
 
-// Regression guard: with no ENV_EXTRA_FILES and no folder declaration, every value
+// Regression guard: with no LDENV_EXTRA_FILES and no folder declaration, every value
 // ldenv resolves, and every value it leaves in process.env, must be byte-identical to
 // what ldenv 0.6.0 gives (0.7 changed the expansion library, 0.8 the expansion rules).
 // (test/fixtures/root-folder uses ENV_ROOT_FOLDER, an error since 0.8.)
@@ -22,7 +22,7 @@ type Snapshot = {
 	mode: string | undefined;
 };
 
-const CLEARED = ['MODE', 'MODE_ENV', 'ENV_ROOT_FOLDER', 'ENV_EXTRA_FILES', 'LDENV_CONTEXT'];
+const CLEARED = ['MODE', 'MODE_ENV', 'ENV_ROOT_FOLDER', 'LDENV_EXTRA_FILES', 'LDENV_CONTEXT'];
 
 function snapshot(dir: string, mode: string | undefined, loader: Loader): Snapshot {
 	const savedEnv = {...process.env};
@@ -80,7 +80,7 @@ const dirs = [
 	'nested/child',
 ];
 
-describe('regression: identical to ldenv 0.6.0 without ENV_EXTRA_FILES', () => {
+describe('regression: identical to ldenv 0.6.0 without LDENV_EXTRA_FILES', () => {
 	for (const dir of dirs) {
 		const abs = getFixturePath(dir);
 		for (const mode of modesOf(abs)) {

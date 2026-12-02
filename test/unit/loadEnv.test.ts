@@ -189,20 +189,20 @@ describe('loadEnv', () => {
 			expect(result.KEY).toBe('from_folder');
 		});
 
-		it('LE-031: ENV_OVERRIDE_FOLDER: that folder decides', () => {
+		it('LE-031: LDENV_OVERRIDE_FOLDER: that folder decides', () => {
 			const child = path.join(tmpDir, 'child');
 			createEnvFile(tmpDir, '.env', 'SHARED=root');
-			createEnvFile(child, '.env', 'ENV_OVERRIDE_FOLDER=..\nSHARED=child\nOWN=child');
+			createEnvFile(child, '.env', 'LDENV_OVERRIDE_FOLDER=..\nSHARED=child\nOWN=child');
 			process.chdir(child);
 			const result = loadEnv();
 			expect(result.SHARED).toBe('root');
 			expect(result.OWN).toBe('child');
 		});
 
-		it('LE-032: ENV_BASE_FOLDER: the package wins for the same kind', () => {
+		it('LE-032: LDENV_BASE_FOLDER: the package wins for the same kind', () => {
 			const child = path.join(tmpDir, 'child');
 			createEnvFile(tmpDir, '.env', 'SHARED=root\nONLY_ROOT=r');
-			createEnvFile(child, '.env', 'ENV_BASE_FOLDER=..\nSHARED=child');
+			createEnvFile(child, '.env', 'LDENV_BASE_FOLDER=..\nSHARED=child');
 			process.chdir(child);
 			const result = loadEnv();
 			expect(result.SHARED).toBe('child');
@@ -211,7 +211,7 @@ describe('loadEnv', () => {
 
 		it('LE-033: ENV_ROOT_FOLDER is an error', () => {
 			createEnvFile(tmpDir, '.env', 'ENV_ROOT_FOLDER=..');
-			expect(() => loadEnv()).toThrow(/ENV_ROOT_FOLDER is replaced by ENV_OVERRIDE_FOLDER/);
+			expect(() => loadEnv()).toThrow(/ENV_ROOT_FOLDER is replaced by LDENV_OVERRIDE_FOLDER/);
 		});
 	});
 

@@ -188,12 +188,22 @@ pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
     };
     let plat = Plat::new();
     let mut watched = Watched::new(vec![cwd.join(".env"), cwd.join(".env.local")]);
+    let mut noticed: Vec<PathBuf> = Vec::new();
 
     'reload: loop {
         // load
         let prepared: Option<Prepared> = match run::prepare(role, cli, base_env, cwd, &mut verbose)
         {
             Ok(p) => {
+                for folder in &p.loaded.not_watched {
+                    if !noticed.contains(folder) {
+                        noticed.push(folder.clone());
+                        eprintln!(
+                            "{name}: {} was loaded by an outer ldenv: a change to its files needs a restart of the outer command (run it with ldrun to have them watched here)",
+                            folder.display()
+                        );
+                    }
+                }
                 let mut paths = p.loaded.watch.clone();
                 paths.dedup();
                 for path in &paths {

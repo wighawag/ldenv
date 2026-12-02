@@ -26,7 +26,7 @@ In the current folder, from lowest to highest priority:
 
 ```
 .env                # always
-ENV_EXTRA_FILES     # files listed in .env (see below)
+LDENV_EXTRA_FILES     # files listed in .env (see below)
 .env.local          # always, not committed
 .env.<mode>         # with a mode
 .env.<mode>.local   # with a mode, not committed
@@ -96,17 +96,17 @@ ldenv -w vite dev
 
 Restarts the command when one of its env files changes (or appears, or disappears), stopping its whole process tree first (SIGTERM, then SIGKILL after 5 s).
 
-## Monorepos: `ENV_OVERRIDE_FOLDER` and `ENV_BASE_FOLDER`
+## Monorepos: `LDENV_OVERRIDE_FOLDER` and `LDENV_BASE_FOLDER`
 
 A package can declare, in its `.env`, how it relates to another folder (usually the repository root):
 
 ```
 # contracts/.env
-ENV_OVERRIDE_FOLDER=..
+LDENV_OVERRIDE_FOLDER=..
 ```
 
-- `ENV_OVERRIDE_FOLDER`: **that folder decides**. Every variable the root's files set wins over the package's own files, in every mode; the package's files are defaults. A command run in the package and the same command run from an ldenv at the root get the same values. Configure the project in the root's files (per mode in the root's `.env.<mode>`).
-- `ENV_BASE_FOLDER`: **that folder fills in**. Files are ranked by kind first (a `.env.<mode>` beats a `.env` wherever it is), then the package over the base. Use it with `ldrun` at the root (below).
+- `LDENV_OVERRIDE_FOLDER`: **that folder decides**. Every variable the root's files set wins over the package's own files, in every mode; the package's files are defaults. A command run in the package and the same command run from an ldenv at the root get the same values. Configure the project in the root's files (per mode in the root's `.env.<mode>`).
+- `LDENV_BASE_FOLDER`: **that folder fills in**. Files are ranked by kind first (a `.env.<mode>` beats a `.env` wherever it is), then the package over the base. Use it with `ldrun` at the root (below).
 
 [spec/monorepo-env.md](spec/monorepo-env.md) is a guide for projects.
 
@@ -116,14 +116,14 @@ When an ldenv runs a command that runs ldenv again, the outer one's values reach
 
 `ldrun` takes the same command line as `ldenv` (`@@`, `~~`, `-m`/`-d`/`--git`, `NAME=value`) but loads no file. It is for a root script that only forwards a mode to packages that load their own environment, and for session launchers (`ldrun -d localhost zellij ...`).
 
-## Extra files: `ENV_EXTRA_FILES`
+## Extra files: `LDENV_EXTRA_FILES`
 
 ```
 # pkg/.env
-ENV_EXTRA_FILES=../dev/ports.env,../.localup/env
+LDENV_EXTRA_FILES=../dev/ports.env,../.localup/env
 ```
 
-A comma-separated list of files, relative to the declaring file, ranked above `.env` and below `.env.local` (a later file beats an earlier one; a missing file is ignored). `ENV_EXTRA_FILES` set in the shell declares them too (relative to the current directory), for a run that is not inside another ldenv.
+A comma-separated list of files, relative to the declaring file, ranked above `.env` and below `.env.local` (a later file beats an earlier one; a missing file is ignored). `LDENV_EXTRA_FILES` set in the shell declares them too (relative to the current directory), for a run that is not inside another ldenv.
 
 ## The library
 

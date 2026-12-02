@@ -67,10 +67,10 @@ describe('@@NAME (spec 5)', () => {
 
 	it('SUB-012 substitution sees the mode variable, not the folder declarations', async () => {
 		const s = sandbox();
-		s.write('.env', 'ENV_EXTRA_FILES=x.env');
+		s.write('.env', 'LDENV_EXTRA_FILES=x.env');
 		const r = await s.run(['-m', 'm', 'probe', '@@MODE']);
 		expect(probeOf(r).argv).toEqual(['m']);
-		const r2 = await s.run(['probe', '@@ENV_EXTRA_FILES']);
+		const r2 = await s.run(['probe', '@@LDENV_EXTRA_FILES']);
 		expect(r2.code).toBe(2);
 	});
 

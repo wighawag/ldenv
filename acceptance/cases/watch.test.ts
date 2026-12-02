@@ -262,7 +262,7 @@ describe('watch mode: reload (spec 6)', () => {
 	it('WATCH-030 the override folder files are watched (direct run)', async () => {
 		const s = sandbox();
 		s.write('.env', 'KEY=root');
-		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..');
+		s.write('pkg/.env', 'LDENV_OVERRIDE_FOLDER=..');
 		const w = s.start(['-w', 'printenv', 'KEY'], {cwd: 'pkg'});
 		await w.waitFor('root\n');
 		s.write('.env', 'KEY=root2');
@@ -272,11 +272,14 @@ describe('watch mode: reload (spec 6)', () => {
 	it('WATCH-032 folders an outer ldenv loaded are not watched', async () => {
 		const s = sandbox();
 		s.write('.env', 'KEY=root');
-		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..');
+		s.write('pkg/.env', 'LDENV_OVERRIDE_FOLDER=..');
 		const w = s.start(['-P', 'sh', '-c', 'cd pkg && exec ldenv -w --verbose printenv KEY']);
 		await w.waitFor('root\n');
 		expect(w.stderr).toContain(`ldenv: watching ${s.path('pkg/.env')}\n`);
 		expect(w.stderr).not.toContain(`ldenv: watching ${s.path('.env')}\n`);
+		expect(w.stderr).toContain(
+			`ldenv: ${s.root} was loaded by an outer ldenv: a change to its files needs a restart of the outer command (run it with ldrun to have them watched here)\n`,
+		);
 	});
 
 	it('WATCH-033 the whole group gets the grace period, not just its leader', async () => {
@@ -303,7 +306,7 @@ describe('watch mode: reload (spec 6)', () => {
 	it('WATCH-034 a startup error in an override folder file: fixing it reloads', async () => {
 		const s = sandbox();
 		s.write('.env', 'A=${B}\nB=${A}');
-		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..');
+		s.write('pkg/.env', 'LDENV_OVERRIDE_FOLDER=..');
 		const w = s.start(['-w', 'printenv', 'A'], {cwd: 'pkg'});
 		await w.waitFor('ldenv: waiting for a change\n', ERR);
 		s.write('.env', 'A=fixed');
