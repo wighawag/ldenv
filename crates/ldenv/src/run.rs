@@ -10,13 +10,23 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-/// An error of ldenv itself (exit 2).
+/// An error of ldenv itself (exit 2), with the files to watch for a fix (watch mode).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Fail(pub String);
+pub struct Fail(pub String, pub Vec<PathBuf>);
+
+impl Fail {
+    pub fn new(msg: impl Into<String>) -> Fail {
+        Fail(msg.into(), Vec::new())
+    }
+
+    pub fn watching(msg: impl Into<String>, watch: Vec<PathBuf>) -> Fail {
+        Fail(msg.into(), watch)
+    }
+}
 
 impl<E: std::fmt::Display> From<E> for Fail {
     fn from(e: E) -> Self {
-        Fail(e.to_string())
+        Fail::new(e.to_string())
     }
 }
 
@@ -93,7 +103,7 @@ pub fn prepare(
     };
     let (mode, source) = mode::resolve(&inputs, &env, context.as_ref(), verbose)?;
     if cli.slot && mode.is_none() {
-        return Err(Fail("no mode given (after @@) and no default mode".into()));
+        return Err(Fail::new("no mode given (after @@) and no default mode"));
     }
     match &mode {
         Some(m) => verbose(format!("mode {m} (from {source})")),
@@ -111,7 +121,11 @@ pub fn prepare(
                 context: context.clone(),
                 default_env_file: None,
             };
-            let l = load::load(&opts, mode.as_deref())?;
+            let (result, watch) = load::load_watching(&opts, mode.as_deref());
+            let l = match result {
+                Ok(l) => l,
+                Err(e) => return Err(Fail::watching(e.to_string(), watch)),
+            };
             for f in &l.loaded_files {
                 verbose(format!("loaded {}", f.display()));
             }
@@ -120,7 +134,17 @@ pub fn prepare(
             }
             l
         }
-        Role::Ldrun => Loaded::default(),
+        Role::Ldrun => Loaded {
+            // ldrun reads nothing: the context keeps the outer's folders
+            context: Context {
+                mode: mode.clone(),
+                folders: context
+                    .as_ref()
+                    .map(|c| c.folders.clone())
+                    .unwrap_or_default(),
+            },
+            ..Default::default()
+        },
     };
 
     let mut out = Prepared {
@@ -132,32 +156,13 @@ pub fn prepare(
     for (k, v) in values {
         out.set(&k, v.into());
     }
-    let outer = context.clone().unwrap_or_default();
-    let mut new_ctx = Context {
-        mode: mode.clone(),
-        folders: outer.folders.clone(),
-        extra: outer.extra.clone(),
-    };
-    for f in &out.loaded.folders_read {
-        if !new_ctx.folders.contains(f) {
-            new_ctx.folders.push(f.clone());
-        }
-    }
-    if let Some(extra) = out.loaded.extra_export.clone() {
-        let joined = extra
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect::<Vec<_>>()
-            .join(",");
-        out.set(load::EXTRA_VAR, joined.into());
-        new_ctx.extra = extra;
-    }
     if let Some(m) = &mode {
         for v in &mode_vars {
             out.set(v, m.clone().into());
         }
     }
-    out.set(context::VAR, new_ctx.to_json().into());
+    let ctx_json = out.loaded.context.to_json();
+    out.set(context::VAR, ctx_json.into());
 
     // assignments
     for (name, value) in &cli.assignments {
@@ -165,7 +170,7 @@ pub fn prepare(
             || [load::OVERRIDE_VAR, load::BASE_VAR, load::EXTRA_VAR].contains(&name.as_str())
             || name.starts_with("LDENV_");
         if reserved {
-            return Err(Fail(format!("{name} cannot be set by an assignment")));
+            return Err(Fail::new(format!("{name} cannot be set by an assignment")));
         }
         let v = if cli.no_parse {
             value.clone()

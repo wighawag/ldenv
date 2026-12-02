@@ -50,18 +50,6 @@ pub struct Parsed {
 }
 
 impl Parsed {
-    /// The final value of each key, keys in the order of their first appearance.
-    pub fn entries(&self) -> Vec<(String, String)> {
-        let mut out: Vec<(String, String)> = Vec::new();
-        for (k, v) in &self.assignments {
-            match out.iter_mut().find(|(ok, _)| ok == k) {
-                Some(e) => e.1 = v.clone(),
-                None => out.push((k.clone(), v.clone())),
-            }
-        }
-        out
-    }
-
     pub fn get(&self, key: &str) -> Option<&str> {
         self.assignments
             .iter()
@@ -97,11 +85,6 @@ pub fn parse(src: &str) -> Parsed {
         assignments,
         ignored_lines,
     }
-}
-
-/// The successive (key, value) assignments, in file order, duplicates included.
-pub fn parse_lines(src: &str) -> Vec<(String, String)> {
-    parse(src).assignments
 }
 
 /// (assignments, match spans)
@@ -190,8 +173,16 @@ fn strip_quotes(value: &str) -> String {
 mod tests {
     use super::*;
 
+    /// the final value of each key, keys in the order of their first appearance
     fn p(src: &str) -> Vec<(String, String)> {
-        parse(src).entries()
+        let mut out: Vec<(String, String)> = Vec::new();
+        for (k, v) in parse(src).assignments {
+            match out.iter_mut().find(|(ok, _)| *ok == k) {
+                Some(e) => e.1 = v,
+                None => out.push((k, v)),
+            }
+        }
+        out
     }
 
     fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {

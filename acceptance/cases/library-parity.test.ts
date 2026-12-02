@@ -53,7 +53,10 @@ describe('CLI == library on the repo fixtures', () => {
 					expect(r.stderr).toBe(`ldenv: ${lib.error}\n`);
 				} else {
 					expect(lib.error).toBeUndefined();
-					expect(probeOf(r).env).toEqual(lib);
+					// the library does not write LDENV_CONTEXT (it is not an outer run)
+					const cli = {...probeOf(r).env};
+					delete cli.LDENV_CONTEXT;
+					expect(cli).toEqual(lib);
 				}
 			});
 		}

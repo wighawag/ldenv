@@ -43,13 +43,6 @@ export function parse(src: string): Parsed {
 	return {assignments, ignoredLines};
 }
 
-/** The final value of each key, keys in the order of their first appearance. */
-export function entries(parsed: Parsed): [string, string][] {
-	const out = new Map<string, string>();
-	for (const [k, v] of parsed.assignments) out.set(k, v);
-	return [...out];
-}
-
 export function get(parsed: Parsed, key: string): string | undefined {
 	for (let i = parsed.assignments.length - 1; i >= 0; i--) {
 		if (parsed.assignments[i][0] === key) return parsed.assignments[i][1];

@@ -123,7 +123,7 @@ When an ldenv runs a command that runs ldenv again, the outer one's values reach
 ENV_EXTRA_FILES=../dev/ports.env,../.localup/env
 ```
 
-A comma-separated list of files, relative to the declaring file, ranked above `.env` and below `.env.local` (a later file beats an earlier one; a missing file is ignored). The command receives `ENV_EXTRA_FILES` with the absolute paths.
+A comma-separated list of files, relative to the declaring file, ranked above `.env` and below `.env.local` (a later file beats an earlier one; a missing file is ignored). `ENV_EXTRA_FILES` set in the shell declares them too (relative to the current directory), for a run that is not inside another ldenv.
 
 ## The library
 

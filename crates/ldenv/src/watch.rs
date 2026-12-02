@@ -56,11 +56,6 @@ impl Watched {
     }
 }
 
-/// The running command.
-struct Running {
-    child: Child,
-}
-
 #[cfg(unix)]
 mod plat {
     use super::*;
@@ -77,8 +72,11 @@ mod plat {
         pub fn new() -> Plat {
             let pending = Arc::new(AtomicI32::new(0));
             let p = pending.clone();
-            let signals =
-                process::unix::SignalWatch::start(move |s| p.store(s, Ordering::SeqCst)).ok();
+            let signals = process::unix::SignalWatch::start(move |s| {
+                p.store(s, Ordering::SeqCst);
+                true
+            })
+            .ok();
             Plat {
                 tty: process::unix::foreground_tty(),
                 pending,
@@ -98,16 +96,9 @@ mod plat {
             env: &EnvList,
         ) -> std::io::Result<Child> {
             let mut cmd = process::command(program, args, env);
-            process::unix::configure(&mut cmd, true);
-            let child = cmd.spawn()?;
-            let pid = child.id() as i32;
-            unsafe {
-                libc::setpgid(pid, pid);
-            }
-            if let Some(fd) = self.tty {
-                process::unix::give_terminal(fd, pid);
-            }
-            Ok(child)
+            // its own group, made the terminal's foreground group before it runs
+            process::unix::configure(&mut cmd, true, self.tty);
+            cmd.spawn()
         }
 
         pub fn take_terminal_back(&self) {
@@ -121,24 +112,21 @@ mod plat {
             unsafe {
                 libc::kill(-pid, libc::SIGTERM);
             }
+            // the whole group gets the grace period, not just its leader (a pnpm that
+            // exits at once while its vite shuts down)
             let start = Instant::now();
             loop {
-                if let Ok(Some(_)) = child.try_wait() {
-                    break;
-                }
-                if start.elapsed() >= GRACE {
-                    unsafe {
-                        libc::kill(-pid, libc::SIGKILL);
-                    }
-                    let _ = child.wait();
+                let _ = child.try_wait();
+                let group_alive = unsafe { libc::kill(-pid, 0) } == 0;
+                if !group_alive || start.elapsed() >= GRACE {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
-            // whatever the group still holds
             unsafe {
                 libc::kill(-pid, libc::SIGKILL);
             }
+            let _ = child.wait();
             self.take_terminal_back();
         }
 
@@ -190,20 +178,6 @@ mod plat {
 
 use plat::Plat;
 
-fn fallback_paths(cwd: &Path, cli: &Cli) -> Vec<PathBuf> {
-    let mut v = vec![cwd.join(".env"), cwd.join(".env.local")];
-    if let Some(m) = cli
-        .slot_mode
-        .as_ref()
-        .or(cli.mode.as_ref())
-        .or(cli.default_mode.as_ref())
-    {
-        v.push(cwd.join(format!(".env.{m}")));
-        v.push(cwd.join(format!(".env.{m}.local")));
-    }
-    v
-}
-
 pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
     let name = role.name();
     let verbose_on = cli.verbose;
@@ -213,7 +187,7 @@ pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
         }
     };
     let plat = Plat::new();
-    let mut watched = Watched::new(fallback_paths(cwd, cli));
+    let mut watched = Watched::new(vec![cwd.join(".env"), cwd.join(".env.local")]);
 
     'reload: loop {
         // load
@@ -228,16 +202,22 @@ pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
                 watched = Watched::new(paths);
                 Some(p)
             }
-            Err(Fail(m)) => {
+            Err(Fail(m, paths)) => {
                 eprintln!("{name}: {m}");
                 eprintln!("{name}: waiting for a change");
-                watched = Watched::new(watched.paths.clone());
+                // the files the failed load reached (so a fix reloads), else the last set
+                let paths = if paths.is_empty() {
+                    watched.paths.clone()
+                } else {
+                    paths
+                };
+                watched = Watched::new(paths);
                 None
             }
         };
 
         let mut next = 0usize;
-        let mut running: Option<Running> = None;
+        let mut running: Option<Child> = None;
         let mut change_at: Option<(Instant, PathBuf)> = None;
         let mut last_poll = Instant::now();
         loop {
@@ -256,7 +236,7 @@ pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
                             args
                         ));
                         match plat.spawn(&program, &args, &p.env) {
-                            Ok(child) => running = Some(Running { child }),
+                            Ok(child) => running = Some(child),
                             Err(e) => {
                                 let (msg, _) = process::start_error(&program, &e);
                                 eprintln!("{name}: {msg}");
@@ -264,7 +244,7 @@ pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
                             }
                         }
                     }
-                    Err(Fail(m)) => {
+                    Err(Fail(m, _)) => {
                         eprintln!("{name}: {m}");
                         eprintln!("{name}: waiting for a change");
                         next = cli.commands.len();
@@ -275,15 +255,15 @@ pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
 
             // a signal for ldenv
             if let Some(s) = plat.signal() {
-                if let Some(mut r) = running.take() {
-                    plat.terminate(&mut r.child);
+                if let Some(mut child) = running.take() {
+                    plat.terminate(&mut child);
                 }
                 process::exit_with(Outcome::Signal(s));
             }
 
             // the command ended
-            if let Some(r) = &mut running
-                && let Ok(Some(status)) = r.child.try_wait()
+            if let Some(child) = &mut running
+                && let Ok(Some(status)) = child.try_wait()
             {
                 running = None;
                 plat.take_terminal_back();
@@ -311,8 +291,8 @@ pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
                     change_at = Some((Instant::now(), p2));
                 } else {
                     eprintln!("{name}: {} changed, restarting", path.display());
-                    if let Some(mut r) = running.take() {
-                        plat.terminate(&mut r.child);
+                    if let Some(mut child) = running.take() {
+                        plat.terminate(&mut child);
                     }
                     continue 'reload;
                 }

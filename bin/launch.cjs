@@ -13,7 +13,7 @@ const path = require('node:path');
 module.exports = function launch(name) {
 	const fail = (message) => {
 		console.error(`${name}: ${message}`);
-		process.exit(1);
+		process.exit(2);
 	};
 
 	function binaryPath() {
@@ -55,18 +55,19 @@ module.exports = function launch(name) {
 
 	const {spawn} = require('node:child_process');
 	const child = spawn(binary, args, {stdio: 'inherit'});
-	const forwarded = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'];
-	for (const signal of forwarded) {
-		try {
+	if (process.platform === 'win32') {
+		// the console delivers Ctrl+C / Ctrl+Break to the command (and to ldenv) itself:
+		// this process only waits (killing ldenv here would orphan the command)
+		for (const signal of ['SIGINT', 'SIGBREAK']) process.on(signal, () => {});
+	} else {
+		for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']) {
 			process.on(signal, () => child.kill(signal));
-		} catch {
-			// not a signal on this platform
 		}
 	}
 	child.on('error', (error) => fail(error.message));
 	child.on('exit', (code, signal) => {
 		if (signal) {
-			for (const s of forwarded) process.removeAllListeners(s);
+			for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']) process.removeAllListeners(s);
 			process.kill(process.pid, signal);
 		} else {
 			process.exit(code ?? 1);

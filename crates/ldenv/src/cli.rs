@@ -41,11 +41,10 @@ relate a package to another folder. See https://github.com/wighawag/ldenv#readme
     )
 }
 
-/// Runs the command line; `role` forces the role (else: the name it is called by).
-pub fn main(role: Option<Role>) {
+/// Runs the command line in the given role (`ldenv` or `ldrun`, two binaries).
+pub fn main(role: Role) {
     let mut argv = std::env::args_os();
-    let argv0 = argv.next().unwrap_or_default();
-    let role = role.unwrap_or_else(|| Role::from_argv0(&argv0));
+    argv.next();
     let name = role.name();
     let fail = |msg: String| -> ! {
         eprintln!("{name}: {msg}");
@@ -75,19 +74,18 @@ pub fn main(role: Option<Role>) {
     let cwd = run::current_dir();
 
     if cli.watch {
-        #[cfg(any(unix, windows))]
         crate::watch::run(role, &cli, &base_env, &cwd);
     }
 
     let prepared = match run::prepare(role, &cli, &base_env, &cwd, &mut verbose) {
         Ok(p) => p,
-        Err(Fail(m)) => fail(m),
+        Err(Fail(m, _)) => fail(m),
     };
 
     if cli.commands.len() == 1 {
         let (program, args) = match run::command_line(&cli.commands[0], &prepared, cli.no_parse) {
             Ok(c) => c,
-            Err(Fail(m)) => fail(m),
+            Err(Fail(m, _)) => fail(m),
         };
         verbose(format!("running {}", show(&program, &args)));
         process::exec(&program, &args, &prepared.env, name);
@@ -108,7 +106,7 @@ pub fn main(role: Option<Role>) {
                 }
                 Ok((program, args))
             }
-            Err(Fail(m)) => {
+            Err(Fail(m, _)) => {
                 eprintln!("{name}: {m}");
                 Err(Outcome::Code(2))
             }

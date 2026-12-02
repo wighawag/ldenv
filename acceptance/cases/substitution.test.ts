@@ -65,11 +65,13 @@ describe('@@NAME (spec 5)', () => {
 		expect(await argv('', ['@@FROM_PROC'], {env: {FROM_PROC: 'p'}})).toEqual(['p']);
 	});
 
-	it('SUB-012 substitution sees the mode variable and ENV_EXTRA_FILES as exported', async () => {
+	it('SUB-012 substitution sees the mode variable, not the folder declarations', async () => {
 		const s = sandbox();
 		s.write('.env', 'ENV_EXTRA_FILES=x.env');
-		const r = await s.run(['-m', 'm', 'probe', '@@ENV_EXTRA_FILES', '@@MODE']);
-		expect(probeOf(r).argv).toEqual([s.path('x.env'), 'm']);
+		const r = await s.run(['-m', 'm', 'probe', '@@MODE']);
+		expect(probeOf(r).argv).toEqual(['m']);
+		const r2 = await s.run(['probe', '@@ENV_EXTRA_FILES']);
+		expect(r2.code).toBe(2);
 	});
 
 	it('SUB-013 the command name is not substituted', async () => {

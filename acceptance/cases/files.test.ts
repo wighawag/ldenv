@@ -170,6 +170,18 @@ describe('folder declarations (spec 3.3, 3.4)', () => {
 	});
 });
 
+describe('folder declarations: empty values (spec 3.3)', () => {
+	it('FOLD-009 an empty declaration is no declaration (.env.local cancels .env)', async () => {
+		const s = sandbox();
+		s.write('.env', 'K=root');
+		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..\nK=pkg');
+		s.write('pkg/.env.local', 'ENV_OVERRIDE_FOLDER=');
+		expect((await envOf(s, [], {cwd: 'pkg'})).K).toBe('pkg');
+		s.write('pkg2/.env', 'ENV_BASE_FOLDER=  \nK=pkg2');
+		expect((await envOf(s, [], {cwd: 'pkg2'})).K).toBe('pkg2');
+	});
+});
+
 describe('nested runs (spec 3.5)', () => {
 	it('NEST-001 with ENV_OVERRIDE_FOLDER a direct run and a run through the root agree', async () => {
 		const s = sandbox();
@@ -228,6 +240,19 @@ describe('nested runs (spec 3.5)', () => {
 		);
 		const ok = await s.run(['-P', 'sh', '-c', 'cd pkg && ldenv -m other probe']);
 		expect(probeOf(ok).env.K).toBe('root');
+	});
+});
+
+describe('nested runs: an outer without a mode (spec 2.3)', () => {
+	it('NEST-006 the same folder: the outer skipped the .env.<mode> the inner needs', async () => {
+		const s = sandbox();
+		s.write('.env', 'K=base');
+		s.write('.env.sepolia', 'K=sepolia');
+		const r = await s.run(['-P', 'sh', '-c', 'ldenv -m sepolia probe']);
+		expect(r.code).toBe(2);
+		expect(r.stderr).toBe(
+			`ldenv: the outer ldenv ran without a mode, so ${s.path('.env.sepolia')} was not loaded; give the mode to the outer command\n`,
+		);
 	});
 });
 

@@ -112,11 +112,7 @@ pub fn resolve(
             return Err(Conflict {
                 mode: m,
                 outer: outer.to_string(),
-                folder: ctx
-                    .folders
-                    .first()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_default(),
+                folder: ctx.folders.first().cloned().unwrap_or_default(),
             });
         }
         return Ok((Some(m), source));
@@ -192,7 +188,6 @@ mod tests {
         let locked = Context {
             mode: Some("sepolia".into()),
             folders: vec!["/r".into()],
-            extra: vec![],
         };
         let mut i = inputs();
         i.default_mode = Some("localhost".into());
@@ -210,7 +205,6 @@ mod tests {
         let free = Context {
             mode: Some("sepolia".into()),
             folders: vec![],
-            extra: vec![],
         };
         i.mode = Some("localhost".into());
         assert_eq!(

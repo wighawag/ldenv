@@ -284,9 +284,9 @@ describe('chains (spec 2.3)', () => {
 		const s = sandbox();
 		s.write('.env', 'A=1');
 		const ctx = JSON.parse((await envOf(s, ['-m', 'x'])).LDENV_CONTEXT);
-		expect(ctx).toEqual({mode: 'x', folders: [s.root], extra: []});
+		expect(ctx).toEqual({mode: 'x', folders: [s.root]});
 		const ctx2 = JSON.parse((await envOf(s, [], {ldrun: true})).LDENV_CONTEXT);
-		expect(ctx2).toEqual({mode: null, folders: [], extra: []});
+		expect(ctx2).toEqual({mode: null, folders: []});
 	});
 
 	it('CHAIN-005 an unreadable LDENV_CONTEXT is ignored', async () => {

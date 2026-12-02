@@ -279,6 +279,37 @@ describe('watch mode: reload (spec 6)', () => {
 		expect(w.stderr).not.toContain(`ldenv: watching ${s.path('.env')}\n`);
 	});
 
+	it('WATCH-033 the whole group gets the grace period, not just its leader', async () => {
+		const s = sandbox();
+		s.write('.env', 'KEY=1');
+		// the leader exits at once on SIGTERM; its child takes 1 s to shut down cleanly
+		const cmd = s.script(
+			'wrapper.sh',
+			[
+				`sh -c 'trap "sleep 1; echo clean >> \\"${s.path('cleanups')}\\"; exit 0" TERM; echo $$ >> "${s.path('pids')}"; while true; do sleep 0.05; done' &`,
+				`trap 'exit 0' TERM`,
+				'echo "KEY=$KEY"',
+				'while true; do sleep 0.05; done',
+			].join('\n'),
+		);
+		const w = s.start(['-w', cmd]);
+		await w.waitFor('KEY=1\n');
+		s.write('.env', 'KEY=2');
+		await w.waitFor('KEY=2\n', {timeoutMs: 8000});
+		expect(fs.readFileSync(s.path('cleanups'), 'utf8')).toBe('clean\n');
+		for (const p of pids(s)) s.track(p);
+	});
+
+	it('WATCH-034 a startup error in an override folder file: fixing it reloads', async () => {
+		const s = sandbox();
+		s.write('.env', 'A=${B}\nB=${A}');
+		s.write('pkg/.env', 'ENV_OVERRIDE_FOLDER=..');
+		const w = s.start(['-w', 'printenv', 'A'], {cwd: 'pkg'});
+		await w.waitFor('ldenv: waiting for a change\n', ERR);
+		s.write('.env', 'A=fixed');
+		await w.waitFor('fixed\n');
+	});
+
 	it('WATCH-031 a removed .env triggers a reload', async () => {
 		const s = sandbox();
 		s.write('.env', 'KEY=1');

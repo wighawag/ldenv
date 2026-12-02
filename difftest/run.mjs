@@ -167,6 +167,7 @@ function layout() {
 				else if (d < 0.5) lines.push(`ENV_BASE_FOLDER=${rel(f, pick(FOLDERS))}`);
 				else if (d < 0.53) lines.push(`ENV_OVERRIDE_FOLDER=${rel(f, 'missing')}`);
 				else if (d < 0.55) lines.push('ENV_ROOT_FOLDER=..');
+				else if (d < 0.6) lines.push(pick(['ENV_OVERRIDE_FOLDER=', 'ENV_BASE_FOLDER=  ']));
 				if (random() < 0.2) lines.push(`ENV_EXTRA_FILES=${rel(f, 'dev/x.env')},${rel(f, 'y.env')}`);
 			}
 			files[path.join(f, name)] = lines.join(pick(['\n', '\r\n'])) + '\n';
@@ -185,9 +186,9 @@ function caseLoad(dir) {
 		else if (r < 0.2) env[k] = pick(['e', 'm', '$A']);
 	}
 	const c = random();
-	if (c < 0.15) env.LDENV_CONTEXT = JSON.stringify({mode: 'm', folders: [dir], extra: []});
-	else if (c < 0.25) env.LDENV_CONTEXT = JSON.stringify({mode: null, folders: [dir], extra: []});
-	else if (c < 0.3) env.LDENV_CONTEXT = JSON.stringify({mode: 'x', folders: [], extra: []});
+	if (c < 0.15) env.LDENV_CONTEXT = JSON.stringify({mode: 'm', folders: [dir]});
+	else if (c < 0.25) env.LDENV_CONTEXT = JSON.stringify({mode: null, folders: [dir]});
+	else if (c < 0.3) env.LDENV_CONTEXT = JSON.stringify({mode: 'x', folders: []});
 	if (random() < 0.1) env.ENV_EXTRA_FILES = pick(['y.env', '', 'dev/x.env, nope.env']);
 	return {env, mode: pick([null, null, 'm', 'local', 'other'])};
 }
@@ -210,8 +211,7 @@ function jsResult(c) {
 		return {
 			mode: mode ?? null,
 			values,
-			extra: loaded.extraExport ? loaded.extraExport.join(',') : null,
-			context: JSON.stringify(context),
+			context: JSON.stringify(loaded.context),
 			loadedFiles: loaded.loadedFiles,
 			extraFiles: loaded.extraFiles,
 			watch: loaded.watch,

@@ -118,7 +118,7 @@ describe('ENV_EXTRA_FILES', () => {
 			expect(env.FIRST).toBe('a');
 		});
 
-		it('EXTRA-015: the extra keys come first even when .env defines the same key earlier', () => {
+		it('EXTRA-015: an extra file beats .env, and a reference sees that final value', () => {
 			// .env defines PORT_RPC after its use. Without the seeding, PORT_RPC would keep
 			// .env's position (after URL) and URL would be expanded before it, to an empty port.
 			createEnvFile(
@@ -135,17 +135,15 @@ describe('ENV_EXTRA_FILES', () => {
 			expect(env.URL).toBe('http://127.0.0.1:8545');
 		});
 
-		it('EXTRA-016: the extra keys are seeded in list order', () => {
+		it('EXTRA-016: references between extra files see the final values', () => {
 			createEnvFile(pkg, '.env', `ENV_EXTRA_FILES=../a.env,../b.env`);
 			createEnvFile(root, 'a.env', 'A=1');
 			createEnvFile(root, 'b.env', 'B=2\nA=3');
 
 			const env = loadEnv();
-			const keys = Object.keys(env);
 
-			expect(keys.indexOf('A')).toBeLessThan(keys.indexOf('B'));
-			expect(keys.indexOf('B')).toBeLessThan(keys.indexOf('ENV_EXTRA_FILES'));
 			expect(env.A).toBe('3');
+			expect(env.B).toBe('2');
 		});
 	});
 
@@ -186,7 +184,7 @@ describe('ENV_EXTRA_FILES', () => {
 			const env = loadEnv();
 
 			expect(env.KEY).toBe('b');
-			expect(env.ENV_EXTRA_FILES).toBe(path.join(root, 'b.env'));
+			expect(loadEnvWithInfo().extraFiles).toEqual([path.join(root, 'b.env')]);
 		});
 
 		it('EXTRA-024: paths from the process env are relative to the current directory', () => {
@@ -198,7 +196,7 @@ describe('ENV_EXTRA_FILES', () => {
 			const env = loadEnv();
 
 			expect(env.KEY).toBe('b');
-			expect(process.env.ENV_EXTRA_FILES).toBe(path.join(pkg, 'sub', 'b.env'));
+			expect(process.env.ENV_EXTRA_FILES).toBe('sub/b.env'); // left as set
 		});
 
 		it('EXTRA-025: an empty process ENV_EXTRA_FILES disables the files declared in .env', () => {
@@ -212,17 +210,17 @@ describe('ENV_EXTRA_FILES', () => {
 			expect(process.env.ENV_EXTRA_FILES).toBe('');
 		});
 
-		it('EXTRA-026: the child gets the absolute paths', () => {
+		it('EXTRA-026: extraFiles lists the absolute paths; ENV_EXTRA_FILES is not exported', () => {
 			createEnvFile(pkg, '.env', TEMPLATE_DECL);
 
-			const env = loadEnv();
-			const expected = [
+			const info = loadEnvWithInfo();
+
+			expect(info.extraFiles).toEqual([
 				path.join(root, 'dev', 'ports.env'),
 				path.join(root, '.localup', 'env'),
-			].join(',');
-
-			expect(env.ENV_EXTRA_FILES).toBe(expected);
-			expect(process.env.ENV_EXTRA_FILES).toBe(expected);
+			]);
+			expect(info.env.ENV_EXTRA_FILES).toBeUndefined();
+			expect(process.env.ENV_EXTRA_FILES).toBeUndefined();
 		});
 
 		it('EXTRA-027: loadedFiles includes the extra files that exist, in load order', () => {
@@ -250,7 +248,7 @@ describe('ENV_EXTRA_FILES', () => {
 			const env = loadEnv();
 
 			expect(env.PORT_RPC).toBeUndefined();
-			expect(env.ENV_EXTRA_FILES).toBe(path.join(root, '$DIR', 'ports.env'));
+			expect(loadEnvWithInfo().extraFiles).toEqual([path.join(root, '$DIR', 'ports.env')]);
 		});
 
 		it('EXTRA-028: without a declaration nothing outside the folder is read', () => {

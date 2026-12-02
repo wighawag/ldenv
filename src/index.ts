@@ -8,7 +8,7 @@
 
 import path from 'node:path';
 import {CycleError} from './expand';
-import {load, parseContext, LdenvError, CONTEXT_VAR, EXTRA_VAR, type Context} from './load';
+import {load, parseContext, LdenvError, CONTEXT_VAR, type Context} from './load';
 
 export {LdenvError};
 
@@ -38,7 +38,7 @@ export type Config = {
 export type LoadEnvResult = {
 	/** The values the files give (environment values where the environment has the key) */
 	env: Record<string, string>;
-	/** Absolute paths of the files read, in precedence order */
+	/** Absolute paths of the files read (each folder's in precedence order, an override folder's first) */
 	loadedFiles: string[];
 	/** Absolute paths declared by `ENV_EXTRA_FILES`, whether they exist or not */
 	extraFiles: string[];
@@ -94,15 +94,7 @@ export function computeEnv(config: Config & {env: Record<string, string>; cwd: s
 			},
 			mode,
 		);
-		const newContext: Context = {
-			mode: mode ?? null,
-			folders: [...(context?.folders ?? [])],
-			extra: context?.extra ?? [],
-		};
-		for (const f of loaded.foldersRead)
-			if (!newContext.folders.includes(f)) newContext.folders.push(f);
-		if (loaded.extraExport) newContext.extra = loaded.extraExport;
-		return {loaded, mode, modeVars, context: newContext};
+		return {loaded, mode, modeVars};
 	} catch (e) {
 		if (e instanceof CycleError) throw new LdenvError(e.message);
 		throw e;
@@ -111,22 +103,18 @@ export function computeEnv(config: Config & {env: Record<string, string>; cwd: s
 
 /**
  * Loads the files and returns detailed info. Writes the values into `process.env`
- * (keys already present are left as they are), the mode variable(s) and
- * `LDENV_CONTEXT`.
+ * (keys already present are left as they are) and the mode variable(s). It does not
+ * write `LDENV_CONTEXT`: the library is not an outer run (a process may load several
+ * folders, or several modes, one after the other).
  */
 export function loadEnvWithInfo(config?: Config): LoadEnvResult {
 	const env: Record<string, string> = {};
 	for (const [k, v] of Object.entries(process.env)) if (v !== undefined) env[k] = v;
-	const {loaded, mode, modeVars, context} = computeEnv({...config, env, cwd: process.cwd()});
+	const {loaded, mode, modeVars} = computeEnv({...config, env, cwd: process.cwd()});
 	const values: Record<string, string> = {};
 	for (const [k, v] of loaded.values) {
 		values[k] = v;
 		if (!Object.prototype.hasOwnProperty.call(process.env, k)) process.env[k] = v;
-	}
-	if (loaded.extraExport) {
-		const joined = loaded.extraExport.join(',');
-		values[EXTRA_VAR] = joined;
-		process.env[EXTRA_VAR] = joined;
 	}
 	if (mode !== undefined) {
 		for (const v of modeVars) {
@@ -134,7 +122,6 @@ export function loadEnvWithInfo(config?: Config): LoadEnvResult {
 			values[v] = mode;
 		}
 	}
-	process.env[CONTEXT_VAR] = JSON.stringify(context);
 	return {
 		env: values,
 		loadedFiles: loaded.loadedFiles,

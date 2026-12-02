@@ -4,6 +4,7 @@
 use crate::context::Context;
 use crate::dotenv;
 use crate::expand::{self, Entry};
+use crate::js;
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
@@ -127,9 +128,9 @@ pub struct Loaded {
     /// final values of every key a file defines (environment values where present),
     /// keys in the order of their first appearance
     pub values: Vec<(String, String)>,
-    /// the `ENV_EXTRA_FILES` value to export, when a folder declared extra files
-    pub extra_export: Option<Vec<PathBuf>>,
-    /// files read, in precedence order
+    /// the context to pass to the commands
+    pub context: Context,
+    /// files read (each folder's files in precedence order, the override folder's first)
     pub loaded_files: Vec<PathBuf>,
     /// every extra file declared (existing or not), in precedence order
     pub extra_files: Vec<PathBuf>,
@@ -164,9 +165,24 @@ fn absolute(base: &Path, p: &str) -> PathBuf {
 
 fn canonical_folder(p: &Path) -> Option<PathBuf> {
     match std::fs::canonicalize(p) {
-        Ok(c) if c.is_dir() => Some(c),
+        Ok(c) if c.is_dir() => Some(simplify(c)),
         _ => None,
     }
+}
+
+/// On Windows, `canonicalize` gives `\\?\C:\...`: back to `C:\...` (as Node's realpath).
+fn simplify(p: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let s = p.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(rest);
+        }
+    }
+    p
 }
 
 /// Reads a file if it is a regular file: Ok(None) when absent (or not a file).
@@ -199,7 +215,6 @@ struct FolderFiles {
     files: Vec<(Kind, PathBuf, dotenv::Parsed)>,
     /// declared extra files (absolute), existing or not
     extras: Vec<PathBuf>,
-    extra_declared: bool,
     override_folder: Option<PathBuf>,
     base_folder: Option<PathBuf>,
     candidates: Vec<PathBuf>,
@@ -223,7 +238,6 @@ struct Loader<'a> {
     opts: &'a LoadOptions,
     mode: Option<&'a str>,
     out: Loaded,
-    outer_folders: Vec<PathBuf>,
 }
 
 /// A folder's computed result: final values of its file keys.
@@ -233,7 +247,10 @@ struct FolderResult {
 
 impl<'a> Loader<'a> {
     fn in_outer(&self, folder: &Path) -> bool {
-        self.outer_folders.iter().any(|f| f == folder)
+        self.opts
+            .context
+            .as_ref()
+            .is_some_and(|c| c.contains(folder))
     }
 
     fn read_folder(
@@ -275,24 +292,25 @@ impl<'a> Loader<'a> {
             if parsed.get(ROOT_VAR).is_some() {
                 return Err(LoadError::RootFolder(path.clone()));
             }
+            // an empty value is no declaration (.env.local can cancel the one of .env)
             if let Some(v) = parsed.get(OVERRIDE_VAR) {
-                ff.override_folder = Some(self.declared_folder(OVERRIDE_VAR, path, &dir, v)?);
+                ff.override_folder = self.declared_folder(OVERRIDE_VAR, path, &dir, v)?;
             }
             if let Some(v) = parsed.get(BASE_VAR) {
-                ff.base_folder = Some(self.declared_folder(BASE_VAR, path, &dir, v)?);
+                ff.base_folder = self.declared_folder(BASE_VAR, path, &dir, v)?;
             }
             if let Some(v) = parsed.get(EXTRA_VAR) {
                 extra_decl = Some((v.to_string(), dir.clone()));
             }
         }
-        if starting && let Some(v) = self.opts.env.get(EXTRA_VAR) {
-            let exported = self.opts.context.as_ref().map(|c| c.extra_joined());
-            if exported.as_deref() != Some(v.as_str()) {
-                extra_decl = Some((v.clone(), self.opts.cwd.clone()));
-            }
+        // in the environment it is a declaration for a run outside a chain only
+        if starting
+            && self.opts.context.is_none()
+            && let Some(v) = self.opts.env.get(EXTRA_VAR)
+        {
+            extra_decl = Some((v.clone(), self.opts.cwd.clone()));
         }
         if let Some((value, dir)) = extra_decl {
-            ff.extra_declared = true;
             ff.extras = value
                 .split(',')
                 .map(str::trim)
@@ -313,6 +331,11 @@ impl<'a> Loader<'a> {
         if if_any_standard(&ff) && !self.out.folders_read.contains(&ff.folder) {
             self.out.folders_read.push(ff.folder.clone());
         }
+        if !self.in_outer(&ff.folder) {
+            self.out.watch.extend(ff.candidates.iter().cloned());
+            self.out.watch.extend(ff.extras.iter().cloned());
+        }
+        self.check_modeless_outer(&ff.folder)?;
         Ok(ff)
     }
 
@@ -322,13 +345,20 @@ impl<'a> Loader<'a> {
         file: &Path,
         dir: &Path,
         value: &str,
-    ) -> Result<PathBuf, LoadError> {
-        let p = absolute(dir, value.trim());
-        canonical_folder(&p).ok_or(LoadError::MissingFolder {
-            var,
-            declared_in: file.to_path_buf(),
-            folder: p,
-        })
+    ) -> Result<Option<PathBuf>, LoadError> {
+        let value = js::trim(value);
+        if value.is_empty() {
+            return Ok(None);
+        }
+        let p = absolute(dir, value);
+        match canonical_folder(&p) {
+            Some(c) => Ok(Some(c)),
+            None => Err(LoadError::MissingFolder {
+                var,
+                declared_in: file.to_path_buf(),
+                folder: p,
+            }),
+        }
     }
 
     /// The result of `folder`: its merged files (with its base chain) below its
@@ -376,18 +406,10 @@ impl<'a> Loader<'a> {
             chain.push(bf);
         }
 
-        // override result (its extra files are exported after the package's own)
-        let export_mark = self.out.extra_export.as_ref().map_or(0, Vec::len);
+        // the override result
         let over = match &own.override_folder {
-            Some(o) => {
-                self.check_modeless_outer(o)?;
-                Some(self.result(o, stack, false)?)
-            }
+            Some(o) => Some(self.result(o, stack, false)?),
             None => None,
-        };
-        let over_export: Vec<PathBuf> = match &mut self.out.extra_export {
-            Some(v) if v.len() > export_mark => v.split_off(export_mark),
-            _ => Vec::new(),
         };
 
         // merged entries: kind first, farthest base first
@@ -415,21 +437,6 @@ impl<'a> Loader<'a> {
         }
         for ff in layers.iter() {
             self.out.extra_files.extend(ff.extras.iter().cloned());
-            if ff.extra_declared {
-                let export = self.out.extra_export.get_or_insert_with(Vec::new);
-                export.extend(ff.extras.iter().cloned());
-            }
-            if !self.in_outer(&ff.folder) {
-                self.out.watch.extend(ff.candidates.iter().cloned());
-                self.out.watch.extend(ff.extras.iter().cloned());
-            }
-        }
-
-        if !over_export.is_empty() {
-            self.out
-                .extra_export
-                .get_or_insert_with(Vec::new)
-                .extend(over_export);
         }
 
         let over_map: HashMap<String, String> = over
@@ -459,20 +466,18 @@ impl<'a> Loader<'a> {
         Ok(FolderResult { values })
     }
 
-    fn check_modeless_outer(&self, override_folder: &Path) -> Result<(), LoadError> {
+    /// An outer run without a mode read this folder: it did not load the folder's
+    /// `.env.<mode>` files this run needs, and its values would hide them.
+    fn check_modeless_outer(&self, folder: &Path) -> Result<(), LoadError> {
         let Some(ctx) = &self.opts.context else {
             return Ok(());
         };
         let Some(m) = self.mode else { return Ok(()) };
-        if ctx.mode.is_some()
-            || ctx.folders.is_empty()
-            || !self.in_outer(override_folder)
-            || m == "local"
-        {
+        if ctx.mode.is_some() || m == "local" || !self.in_outer(folder) {
             return Ok(());
         }
         for name in [format!(".env.{m}"), format!(".env.{m}.local")] {
-            let p = override_folder.join(name);
+            let p = folder.join(name);
             if p.is_file() {
                 return Err(LoadError::ModelessOuter { file: p });
             }
@@ -489,22 +494,45 @@ fn if_any_standard(ff: &FolderFiles) -> bool {
 
 /// Loads the files of `opts.folder` with the resolved mode `mode`.
 pub fn load(opts: &LoadOptions, mode: Option<&str>) -> Result<Loaded, LoadError> {
+    load_watching(opts, mode).0
+}
+
+/// [`load`], plus the paths to watch, collected even when loading fails (so that
+/// watch mode reloads when the faulty file is fixed).
+pub fn load_watching(
+    opts: &LoadOptions,
+    mode: Option<&str>,
+) -> (Result<Loaded, LoadError>, Vec<PathBuf>) {
     let folder = canonical_folder(&opts.folder).unwrap_or_else(|| normalize(&opts.folder));
     let mut loader = Loader {
         opts,
         mode,
         out: Loaded::default(),
-        outer_folders: opts
-            .context
-            .as_ref()
-            .map(|c| c.folders.clone())
-            .unwrap_or_default(),
     };
     let mut stack = Vec::new();
-    let r = loader.result(&folder, &mut stack, true)?;
+    let r = loader.result(&folder, &mut stack, true);
     let mut out = loader.out;
-    out.values = r.values;
-    Ok(out)
+    let watch = out.watch.clone();
+    let r = r.map(|r| {
+        out.values = r.values;
+        let mut context = Context {
+            mode: mode.map(str::to_string),
+            folders: opts
+                .context
+                .as_ref()
+                .map(|c| c.folders.clone())
+                .unwrap_or_default(),
+        };
+        for f in &out.folders_read {
+            let k = crate::context::folder_key(f);
+            if !context.folders.contains(&k) {
+                context.folders.push(k);
+            }
+        }
+        out.context = context;
+        out
+    });
+    (r, watch)
 }
 
 #[cfg(test)]
@@ -650,8 +678,7 @@ mod tests {
         t.w("pkg/.env", "ENV_BASE_FOLDER=..");
         let outer_root = Context {
             mode: None,
-            folders: vec![t.p("")],
-            extra: vec![],
+            folders: vec![t.p("").to_string_lossy().into_owned()],
         };
         assert!(matches!(
             t.load_ctx("pkg", None, &[], Some(outer_root)),
@@ -659,8 +686,10 @@ mod tests {
         ));
         let outer_same = Context {
             mode: None,
-            folders: vec![t.p(""), t.p("pkg")],
-            extra: vec![],
+            folders: vec![
+                t.p("").to_string_lossy().into_owned(),
+                t.p("pkg").to_string_lossy().into_owned(),
+            ],
         };
         assert!(t.load_ctx("pkg", None, &[], Some(outer_same)).is_ok());
     }
@@ -673,8 +702,7 @@ mod tests {
         t.w("pkg/.env", "ENV_OVERRIDE_FOLDER=..");
         let ctx = Context {
             mode: None,
-            folders: vec![t.p("")],
-            extra: vec![],
+            folders: vec![t.p("").to_string_lossy().into_owned()],
         };
         assert!(matches!(
             t.load_ctx("pkg", Some("localhost"), &[], Some(ctx.clone())),

@@ -39,5 +39,25 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
-      - run: cargo build -p ldenv
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: cargo build --release -p ldenv
       - run: cargo test -p ldenv --lib
+      # a smoke test: a .exe command, a .cmd shim (npm), an argument cmd.exe would mangle
+      - name: smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$PWD/target/release"
+          cd "$(mktemp -d)"
+          printf 'GREETING=hello\nWEIRD=a&b|c^d"e\n' > .env
+          out=$("$bin/ldenv.exe" node -e "console.log(process.env.GREETING)")
+          test "$out" = "hello"
+          out=$("$bin/ldenv.exe" npm --version)
+          test -n "$out"
+          out=$("$bin/ldenv.exe" npm exec --yes -- node -e "console.log(process.argv[1])" @@WEIRD)
+          echo "through npm.cmd: $out"
+          test "$out" = 'a&b|c^d"e'
+          out=$("$bin/ldrun.exe" -m x node -e "console.log(process.env.MODE)")
+          test "$out" = "x"

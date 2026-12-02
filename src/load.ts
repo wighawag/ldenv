@@ -18,18 +18,19 @@ const CONTROL = new Set([OVERRIDE_VAR, BASE_VAR, EXTRA_VAR, ROOT_VAR, CONTEXT_VA
 /** An error of ldenv (the CLI prints it prefixed `ldenv: ` and exits 2). */
 export class LdenvError extends Error {}
 
-export type Context = {mode: string | null; folders: string[]; extra: string[]};
+export type Context = {mode: string | null; folders: string[]};
 
+/** Parses LDENV_CONTEXT; anything malformed is no context (as in the binary). */
 export function parseContext(s: string | undefined): Context | undefined {
 	if (s === undefined) return undefined;
 	try {
 		const c = JSON.parse(s);
-		if (typeof c !== 'object' || c === null) return undefined;
-		const mode = typeof c.mode === 'string' ? c.mode : null;
-		if (!(c.mode === null || typeof c.mode === 'string' || c.mode === undefined)) return undefined;
-		const list = (v: unknown) =>
-			Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
-		return {mode, folders: list(c.folders), extra: list(c.extra)};
+		if (typeof c !== 'object' || c === null || Array.isArray(c)) return undefined;
+		if (!(c.mode === null || c.mode === undefined || typeof c.mode === 'string')) return undefined;
+		const folders = c.folders ?? [];
+		if (!Array.isArray(folders) || !folders.every((x: unknown) => typeof x === 'string'))
+			return undefined;
+		return {mode: typeof c.mode === 'string' ? c.mode : null, folders};
 	} catch {
 		return undefined;
 	}
@@ -47,7 +48,8 @@ export type LoadOptions = {
 
 export type Loaded = {
 	values: [string, string][];
-	extraExport: string[] | undefined;
+	/** the context to pass to the commands */
+	context: Context;
 	loadedFiles: string[];
 	extraFiles: string[];
 	foldersRead: string[];
@@ -62,7 +64,6 @@ type FolderFiles = {
 	folder: string;
 	files: {kind: Kind; path: string; parsed: Parsed}[];
 	extras: string[];
-	extraDeclared: boolean;
 	overrideFolder?: string;
 	baseFolder?: string;
 	candidates: string[];
@@ -103,28 +104,54 @@ function modeFiles(mode: string | undefined): [Kind, string][] {
 	return v;
 }
 
+function isFile(p: string): boolean {
+	try {
+		return fs.statSync(p).isFile();
+	} catch {
+		return false;
+	}
+}
+
 export function load(opts: LoadOptions, mode: string | undefined): Loaded {
 	const out: Loaded = {
 		values: [],
-		extraExport: undefined,
+		context: {mode: null, folders: []},
 		loadedFiles: [],
 		extraFiles: [],
 		foldersRead: [],
 		watch: [],
 		ignoredLines: [],
 	};
-	const outer = opts.context?.folders ?? [];
-	const inOuter = (f: string) => outer.includes(f);
+	const inOuter = (f: string) => opts.context?.folders.includes(f) ?? false;
 
-	const declared = (v: string, file: string, dir: string, value: string) => {
-		const p = path.resolve(dir, value.trim());
+	// an empty value is no declaration (.env.local can cancel the one of .env)
+	const declared = (v: string, file: string, dir: string, value: string): string | undefined => {
+		const trimmed = value.trim();
+		if (trimmed === '') return undefined;
+		const p = path.resolve(dir, trimmed);
 		const c = canonicalFolder(p);
 		if (c === undefined) throw new LdenvError(`${v} declared in ${file} is not a folder: ${p}`);
 		return c;
 	};
 
+	// An outer run without a mode read this folder: it did not load the folder's
+	// .env.<mode> files this run needs, and its values would hide them.
+	const checkModelessOuter = (folder: string) => {
+		const ctx = opts.context;
+		if (!ctx || mode === undefined || ctx.mode !== null || mode === 'local' || !inOuter(folder))
+			return;
+		for (const name of [`.env.${mode}`, `.env.${mode}.local`]) {
+			const p = path.join(folder, name);
+			if (isFile(p)) {
+				throw new LdenvError(
+					`the outer ldenv ran without a mode, so ${p} was not loaded; give the mode to the outer command`,
+				);
+			}
+		}
+	};
+
 	const readFolder = (folder: string, starting: boolean, withDefault: boolean): FolderFiles => {
-		const ff: FolderFiles = {folder, files: [], extras: [], extraDeclared: false, candidates: []};
+		const ff: FolderFiles = {folder, files: [], extras: [], candidates: []};
 		const names: [Kind, string][] = [];
 		if (withDefault && opts.defaultEnvFile) names.push([K.Default, opts.defaultEnvFile]);
 		for (const [k, n] of modeFiles(mode)) names.push([k, path.join(folder, n)]);
@@ -153,13 +180,15 @@ export function load(opts: LoadOptions, mode: string | undefined): Loaded {
 			const x = get(parsed, EXTRA_VAR);
 			if (x !== undefined) extraDecl = [x, dir];
 		}
-		if (starting && Object.prototype.hasOwnProperty.call(opts.env, EXTRA_VAR)) {
-			const v = opts.env[EXTRA_VAR];
-			const exported = opts.context ? opts.context.extra.join(',') : undefined;
-			if (exported !== v) extraDecl = [v, opts.cwd];
+		// in the environment it is a declaration for a run outside a chain only
+		if (
+			starting &&
+			opts.context === undefined &&
+			Object.prototype.hasOwnProperty.call(opts.env, EXTRA_VAR)
+		) {
+			extraDecl = [opts.env[EXTRA_VAR], opts.cwd];
 		}
 		if (extraDecl) {
-			ff.extraDeclared = true;
 			const [value, dir] = extraDecl;
 			ff.extras = value
 				.split(',')
@@ -182,31 +211,9 @@ export function load(opts: LoadOptions, mode: string | undefined): Loaded {
 			.map(([f]) => f);
 		const anyStandard = ff.files.some((f) => f.kind !== K.Default && f.kind !== K.Extra);
 		if (anyStandard && !out.foldersRead.includes(folder)) out.foldersRead.push(folder);
+		if (!inOuter(folder)) out.watch.push(...ff.candidates, ...ff.extras);
+		checkModelessOuter(folder);
 		return ff;
-	};
-
-	const checkModelessOuter = (overrideFolder: string) => {
-		const ctx = opts.context;
-		if (!ctx || mode === undefined) return;
-		if (
-			ctx.mode !== null ||
-			ctx.folders.length === 0 ||
-			!inOuter(overrideFolder) ||
-			mode === 'local'
-		)
-			return;
-		for (const name of [`.env.${mode}`, `.env.${mode}.local`]) {
-			const p = path.join(overrideFolder, name);
-			try {
-				if (fs.statSync(p).isFile()) {
-					throw new LdenvError(
-						`the outer ldenv ran without a mode, so ${p} was not loaded; give the mode to the outer command`,
-					);
-				}
-			} catch (e) {
-				if (e instanceof LdenvError) throw e;
-			}
-		}
 	};
 
 	const result = (folder: string, stack: string[], starting: boolean): [string, string][] => {
@@ -244,17 +251,10 @@ export function load(opts: LoadOptions, mode: string | undefined): Loaded {
 			chain.push(bf);
 		}
 
-		const exportMark = out.extraExport?.length ?? 0;
-		let over: [string, string][] | undefined;
-		if (own.overrideFolder !== undefined) {
-			checkModelessOuter(own.overrideFolder);
-			over = result(own.overrideFolder, stack, false);
-		}
-		const overExport =
-			out.extraExport && out.extraExport.length > exportMark
-				? out.extraExport.splice(exportMark)
-				: [];
+		const over =
+			own.overrideFolder !== undefined ? result(own.overrideFolder, stack, false) : undefined;
 
+		// merged entries: kind first, farthest base first
 		const layers = [...chain].reverse();
 		layers.push(own);
 		const tagged: {kind: Kind; li: number; fi: number; path: string; parsed: Parsed}[] = [];
@@ -272,12 +272,7 @@ export function load(opts: LoadOptions, mode: string | undefined): Loaded {
 				entries.push({key: k, raw: v});
 			}
 		}
-		for (const ff of layers) {
-			out.extraFiles.push(...ff.extras);
-			if (ff.extraDeclared) (out.extraExport ??= []).push(...ff.extras);
-			if (!inOuter(ff.folder)) out.watch.push(...ff.candidates, ...ff.extras);
-		}
-		if (overExport.length > 0) (out.extraExport ??= []).push(...overExport);
+		for (const ff of layers) out.extraFiles.push(...ff.extras);
 
 		const overMap = new Map(over ?? []);
 		const above = (k: string): string | undefined => {
@@ -296,5 +291,8 @@ export function load(opts: LoadOptions, mode: string | undefined): Loaded {
 
 	const folder = canonicalFolder(opts.folder) ?? path.resolve(opts.folder);
 	out.values = result(folder, [], true);
+	const context: Context = {mode: mode ?? null, folders: [...(opts.context?.folders ?? [])]};
+	for (const f of out.foldersRead) if (!context.folders.includes(f)) context.folders.push(f);
+	out.context = context;
 	return out;
 }

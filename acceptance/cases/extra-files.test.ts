@@ -68,7 +68,7 @@ describe('ENV_EXTRA_FILES: references (spec 4.1)', () => {
 		expect((await envOf(s, [], {cwd: 'pkg'})).URL).toBe('2');
 	});
 
-	it('EXTRA-014/015 the extra keys come first, even when .env defines the same key earlier', async () => {
+	it('EXTRA-014/015 an extra file beats .env, and a reference sees that final value', async () => {
 		const s = sandbox();
 		pkg(s, `${DECL}\nOTHER=o\nPORT_RPC=fromenv\nURL=\${PORT_RPC}`);
 		s.write('dev/ports.env', 'PORT_RPC=fromextra');
@@ -127,7 +127,7 @@ describe('ENV_EXTRA_FILES: declaration and files (spec 3.4)', () => {
 		s.write('pkg/sub/x.env', 'X=1');
 		const env = await envOf(s, [], {cwd: 'pkg', env: {ENV_EXTRA_FILES: 'sub/x.env'}});
 		expect(env.X).toBe('1');
-		expect(env.ENV_EXTRA_FILES).toBe(s.path('pkg/sub/x.env'));
+		expect(env.ENV_EXTRA_FILES).toBe('sub/x.env'); // the environment passes as is
 	});
 
 	it('EXTRA-025 an empty process ENV_EXTRA_FILES disables the files declared in .env', async () => {
@@ -139,20 +139,32 @@ describe('ENV_EXTRA_FILES: declaration and files (spec 3.4)', () => {
 		expect(env.ENV_EXTRA_FILES).toBe('');
 	});
 
-	it('XCLI-002 the command gets ENV_EXTRA_FILES as absolute paths, missing ones included', async () => {
+	it('XCLI-002 a declaration read from a file is not passed to the command', async () => {
 		const s = sandbox();
 		pkg(s);
-		expect((await envOf(s, [], {cwd: 'pkg'})).ENV_EXTRA_FILES).toBe(
-			[s.path('dev/ports.env'), s.path('.localup/env')].join(','),
-		);
+		expect('ENV_EXTRA_FILES' in (await envOf(s, [], {cwd: 'pkg'}))).toBe(false);
+	});
+
+	it('EXTRA-045 inside a chain, ENV_EXTRA_FILES in the environment is not a declaration', async () => {
+		const s = sandbox();
+		s.write('pkg/x.env', 'X=1');
+		s.mkdir('pkg');
+		const env = await envOf(s, [], {
+			cwd: 'pkg',
+			env: {ENV_EXTRA_FILES: 'x.env', LDENV_CONTEXT: JSON.stringify({mode: null, folders: []})},
+		});
+		expect('X' in env).toBe(false);
 	});
 
 	it('EXTRA-029 a declared ENV_EXTRA_FILES is not expanded; items are trimmed, empty ones dropped', async () => {
 		const s = sandbox();
 		pkg(s, 'DIR=dev\nENV_EXTRA_FILES= ${DIR}/a.env , ,b.env,');
-		expect((await envOf(s, [], {cwd: 'pkg'})).ENV_EXTRA_FILES).toBe(
-			[s.path('pkg/${DIR}/a.env'), s.path('pkg/b.env')].join(','),
-		);
+		s.write('pkg/${DIR}/a.env', 'A=literal');
+		s.write('pkg/dev/a.env', 'A=expanded');
+		s.write('pkg/b.env', 'B=b');
+		const env = await envOf(s, [], {cwd: 'pkg'});
+		expect(env.A).toBe('literal');
+		expect(env.B).toBe('b');
 	});
 
 	it('EXTRA-028 without a declaration nothing outside the folder is read', async () => {
@@ -182,7 +194,6 @@ describe('ENV_EXTRA_FILES: declaration and files (spec 3.4)', () => {
 		const env = await envOf(s, [], {cwd: 'pkg'});
 		expect(env.X).toBe('root-extra');
 		expect(env.Y).toBe('own');
-		expect(env.ENV_EXTRA_FILES).toBe([s.path('pkg/own.env'), s.path('dev/x.env')].join(','));
 	});
 
 	it('EXTRA-044 an exported ENV_EXTRA_FILES does not replace the inner package own', async () => {

@@ -16,19 +16,6 @@ impl Role {
             Role::Ldrun => "ldrun",
         }
     }
-
-    /// The role from the name the binary was called by.
-    pub fn from_argv0(argv0: &OsStr) -> Role {
-        let stem = std::path::Path::new(argv0)
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_lowercase())
-            .unwrap_or_default();
-        if stem == "ldrun" {
-            Role::Ldrun
-        } else {
-            Role::Ldenv
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

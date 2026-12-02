@@ -17,6 +17,7 @@ ldenv is now a native binary (Rust), with a redesigned command line. The npm pac
 - `~~` is a separator (`ldenv a ~~ b` runs a then b); a closing `~~` is still accepted, but a script ending in `~~ @@` must become `... @@`. Extra arguments go to the last command.
 - `${X}` in files resolves to the final value of X, whichever file sets it (0.7: only variables defined earlier); a self reference extends the lower files' value; a cycle is an error; the JavaScript quirks of dotenv-expand are gone. `${MODE}` sees the resolved mode.
 - `ENV_ROOT_FOLDER` is replaced by `ENV_OVERRIDE_FOLDER` (that folder decides) and `ENV_BASE_FOLDER` (that folder fills in). `.root.env` and `MODE_ENV` are gone.
+- `ENV_EXTRA_FILES` read from a file is no longer passed to the command (in 0.7 it was, as absolute paths); set in the shell, it declares extra files for a run that is not inside another ldenv.
 - Nested runs: the first ldenv of a chain fixes the mode (`LDENV_CONTEXT`); an inner run asking for another mode is an error.
 - ldenv's messages (`--verbose`, watch notices, errors) are on stderr, prefixed `ldenv:`. Its own errors exit 2; a command not found exits 127.
 - Watch mode watches the exact env files (not a folder tree), stops the whole process tree on restart, and keeps watching after an error.

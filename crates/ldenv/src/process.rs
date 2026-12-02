@@ -132,35 +132,36 @@ pub mod unix {
         }
     }
 
-    /// Prepares a child: its own process group when asked, default signal
-    /// dispositions, and (Linux) death with ldenv.
-    pub fn configure(cmd: &mut Command, own_group: bool) {
+    /// Prepares a child: its own process group when asked (and the terminal's
+    /// foreground group when `tty` is given, set before exec so the command never
+    /// touches the terminal from a background group), and on Linux death with ldenv.
+    /// Signal handlers are reset by exec itself; signals ignored by ldenv's caller
+    /// (nohup) stay ignored.
+    pub fn configure(cmd: &mut Command, own_group: bool, tty: Option<i32>) {
         unsafe {
             cmd.pre_exec(move || {
                 if own_group {
                     libc::setpgid(0, 0);
+                    if let Some(fd) = tty {
+                        let old = libc::signal(libc::SIGTTOU, libc::SIG_IGN);
+                        libc::tcsetpgrp(fd, libc::getpid());
+                        libc::signal(libc::SIGTTOU, old);
+                    }
                 }
-                for s in [
-                    libc::SIGINT,
-                    libc::SIGTERM,
-                    libc::SIGHUP,
-                    libc::SIGQUIT,
-                    libc::SIGTTOU,
-                    libc::SIGTTIN,
-                    libc::SIGTSTP,
-                    libc::SIGPIPE,
-                ] {
-                    libc::signal(s, libc::SIG_DFL);
-                }
-                let mut set: libc::sigset_t = std::mem::zeroed();
-                libc::sigemptyset(&mut set);
-                libc::sigprocmask(libc::SIG_SETMASK, &set, std::ptr::null_mut());
                 #[cfg(target_os = "linux")]
                 {
                     libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
                 }
                 Ok(())
             });
+        }
+    }
+
+    fn ignored_at_start(sig: i32) -> bool {
+        unsafe {
+            let mut old: libc::sigaction = std::mem::zeroed();
+            libc::sigaction(sig, std::ptr::null(), &mut old) == 0
+                && old.sa_sigaction == libc::SIG_IGN
         }
     }
 
@@ -171,16 +172,23 @@ pub mod unix {
     }
 
     impl SignalWatch {
-        /// Installs handlers for the forwarded signals; `on_signal` runs on a thread.
-        pub fn start(on_signal: impl Fn(i32) + Send + 'static) -> io::Result<SignalWatch> {
-            let mut signals = signal_hook::iterator::Signals::new(FORWARDED)?;
+        /// Installs handlers for the forwarded signals (except those ignored when ldenv
+        /// started); `on_signal` runs on a thread, and the signal is recorded in
+        /// `received` when it returns true.
+        pub fn start(on_signal: impl Fn(i32) -> bool + Send + 'static) -> io::Result<SignalWatch> {
+            let wanted: Vec<i32> = FORWARDED
+                .into_iter()
+                .filter(|s| !ignored_at_start(*s))
+                .collect();
+            let mut signals = signal_hook::iterator::Signals::new(wanted)?;
             let handle = signals.handle();
             let received = Arc::new(AtomicI32::new(0));
             let r = received.clone();
             std::thread::spawn(move || {
                 for s in signals.forever() {
-                    r.store(s, Ordering::SeqCst);
-                    on_signal(s);
+                    if on_signal(s) {
+                        r.store(s, Ordering::SeqCst);
+                    }
                 }
             });
             Ok(SignalWatch { received, handle })
@@ -204,9 +212,10 @@ pub mod unix {
         let c2 = current.clone();
         let watch = SignalWatch::start(move |s| {
             // with ldenv in the terminal's foreground group, the terminal already sent
-            // SIGINT / SIGQUIT to the command (same group): do not send it twice
+            // SIGINT / SIGQUIT to the command (same group): the command decides, and
+            // ldenv neither sends it twice nor stops the sequence for it
             if fg && (s == libc::SIGINT || s == libc::SIGQUIT) {
-                return;
+                return false;
             }
             let pid = c2.load(Ordering::SeqCst);
             if pid > 0 {
@@ -214,6 +223,7 @@ pub mod unix {
                     libc::kill(pid, s);
                 }
             }
+            true
         })
         .ok();
         let mut outcome = Outcome::Code(0);
@@ -226,7 +236,7 @@ pub mod unix {
                 }
             };
             let mut cmd = command(&program, &args, env);
-            configure(&mut cmd, false);
+            configure(&mut cmd, false, None);
             let mut child = match cmd.spawn() {
                 Ok(c) => c,
                 Err(e) => {
@@ -237,6 +247,15 @@ pub mod unix {
                 }
             };
             current.store(child.id() as i32, Ordering::SeqCst);
+            // a signal that came between two commands: pass it on to this one
+            if let Some(w) = &watch {
+                let s = w.received.load(Ordering::SeqCst);
+                if s != 0 {
+                    unsafe {
+                        libc::kill(child.id() as i32, s);
+                    }
+                }
+            }
             let status = child.wait();
             current.store(0, Ordering::SeqCst);
             outcome = match status {
@@ -268,9 +287,15 @@ pub mod windows {
     use std::os::windows::process::CommandExt;
     use std::path::{Path, PathBuf};
 
+    unsafe extern "system" fn ignore(_ctrl_type: u32) -> i32 {
+        1
+    }
+
+    /// ldenv ignores Ctrl+C (the console delivers it to the command too). A handler
+    /// function, not `SetConsoleCtrlHandler(None, TRUE)`, whose effect children inherit.
     pub fn ignore_ctrl_c() {
         unsafe {
-            windows_sys::Win32::System::Console::SetConsoleCtrlHandler(None, 1);
+            windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(ignore), 1);
         }
     }
 
@@ -318,7 +343,21 @@ pub mod windows {
         None
     }
 
-    /// cross-spawn's escaping for cmd.exe.
+    const META: &str = "()][%!^\"`<>&|;, *?";
+
+    fn escape_meta(s: &str) -> String {
+        s.chars()
+            .map(|c| {
+                if META.contains(c) {
+                    format!("^{c}")
+                } else {
+                    c.to_string()
+                }
+            })
+            .collect()
+    }
+
+    /// cross-spawn's escaping of an argument for cmd.exe.
     fn escape_arg(arg: &str, double: bool) -> String {
         let mut s = String::new();
         let mut backslashes = 0;
@@ -336,38 +375,29 @@ pub mod windows {
             s.push(c);
         }
         s.push_str(&"\\".repeat(backslashes * 2));
-        let mut quoted = format!("\"{s}\"");
-        let meta = |q: &str| -> String {
-            q.chars()
-                .map(|c| {
-                    if "()][%!^\"`<>&|;, *?".contains(c) {
-                        format!("^{c}")
-                    } else {
-                        c.to_string()
-                    }
-                })
-                .collect()
-        };
-        quoted = meta(&quoted);
+        let mut quoted = escape_meta(&format!("\"{s}\""));
         if double {
-            quoted = meta(&quoted);
+            quoted = escape_meta(&quoted);
         }
         quoted
     }
 
     pub fn command(program: &OsStr, args: &[OsString], env: &EnvList) -> Command {
         let resolved = resolve(program, env);
-        let is_script = resolved.as_ref().and_then(|p| p.extension()).map(|e| {
-            let e = e.to_string_lossy().to_lowercase();
-            e == "cmd" || e == "bat"
-        }) == Some(true);
-        let mut c = if is_script {
-            let target = resolved.unwrap();
-            let double = target
+        let script = resolved.as_ref().filter(|p| {
+            p.extension()
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .is_some_and(|e| e == "cmd" || e == "bat")
+        });
+        let mut c = if let Some(target) = script {
+            // as cross-spawn: the command name meta-escaped, the arguments quoted, and
+            // escaped twice for npm's .cmd shims (node_modules/.bin)
+            let t = target.to_string_lossy().to_lowercase().replace('/', "\\");
+            let double = t.contains("node_modules\\.bin\\") && t.ends_with(".cmd");
+            let name = std::path::Path::new(program)
                 .to_string_lossy()
-                .to_lowercase()
-                .contains("node_modules\\.bin\\");
-            let mut line = escape_arg(&target.to_string_lossy(), false);
+                .replace('/', "\\");
+            let mut line = escape_meta(&name);
             for a in args {
                 line.push(' ');
                 line.push_str(&escape_arg(&a.to_string_lossy(), double));

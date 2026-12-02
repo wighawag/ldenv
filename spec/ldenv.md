@@ -9,7 +9,7 @@ ldenv [options] [NAME=value ...] [--] <command> [args...] [~~ <command> [args...
 ldrun [options] [NAME=value ...] [--] <command> [args...] [~~ <command> [args...]]...
 ```
 
-`ldenv` loads environment files (section 3), then runs the command(s) with them. `ldrun` does everything `ldenv` does except loading files and watching; it is for a root that only orchestrates, and for session launchers. Both are the same binary; the name it is called by selects the role.
+`ldenv` loads environment files (section 3), then runs the command(s) with them. `ldrun` does everything `ldenv` does except loading files and watching; it is for a root that only orchestrates, and for session launchers. They are two binaries built from the same code.
 
 ### 1.1 Options
 
@@ -30,8 +30,8 @@ Read from the left until the first argument that is not an option. Everything af
 
 - A value option takes the next argument whatever it is; a missing or empty value is an error. An option may be repeated; the last value wins.
 - `-m=x`, `--mode=x` forms are accepted.
-- Any other argument starting with `-` before the command is an error: `ldenv: unknown option: <arg>`.
-- No command: `ldenv: no command given`.
+- Any other argument starting with `-` before the command is an error: `ldenv: unknown option: <arg> (see --help)`.
+- No command: `ldenv: no command given (see --help)`.
 
 ### 1.2 Assignments
 
@@ -84,11 +84,11 @@ With mode M (not `local`): `.env`, `.env.local`, `.env.M`, `.env.M.local`. With 
 
 ### 2.3 Chains
 
-Every run passes `LDENV_CONTEXT` to its commands: a JSON object `{"mode": <string or null>, "folders": [<absolute folders it read at least one file from, including the outer's>], "extra": [<absolute paths of the ENV_EXTRA_FILES value it exported>]}`. A run that finds `LDENV_CONTEXT` in its environment is inside a chain. The outer run is LOCKED when its `folders` list is non-empty and its mode is non-null.
+Every run of the command line passes `LDENV_CONTEXT` to its commands: a JSON object `{"mode": <string or null>, "folders": [<absolute folders it read at least one file from, including the outer's>]}`. (The library reads it but does not write it: a process may load several folders or modes one after the other.) A run that finds `LDENV_CONTEXT` in its environment is inside a chain. The outer run is LOCKED when its `folders` list is non-empty and its mode is non-null.
 
 - Inside a chain, a run with no slot mode and no `-m` uses the chain's mode (step 2).
 - Inside a LOCKED chain, a slot mode or `-m` (or the library's `mode` option) different from the chain's mode is an error: `ldenv: mode <m> conflicts with the mode <c> of the outer ldenv (which read files from <folder>); run it outside, or unset LDENV_CONTEXT`.
-- Inside a chain whose outer read files with NO mode: if this run resolves a mode M and one of the outer's folders that this run would load as an override (section 3.3) has `.env.M` or `.env.M.local`, it is an error: `ldenv: the outer ldenv ran without a mode, so <folder>/.env.M was not loaded; give the mode to the outer command`.
+- Inside a chain whose outer read files with NO mode: if this run resolves a mode M and reads a folder the outer read that has `.env.M` or `.env.M.local`, it is an error: `ldenv: the outer ldenv ran without a mode, so <folder>/.env.M was not loaded; give the mode to the outer command` (the outer's values, in the environment, would hide that file).
 - An unparseable `LDENV_CONTEXT` is ignored (as if absent), with a `--verbose` note.
 
 ## 3. Files
@@ -103,7 +103,7 @@ A file that exists but cannot be read is an error: `ldenv: cannot read <path>: <
 
 For folder F, in increasing precedence: [`defaultEnvFile`, library only], `.env`, the files of F's `ENV_EXTRA_FILES` (in list order), `.env.local`, then with a mode `.env.<mode>`, `.env.<mode>.local`. Missing files are skipped.
 
-`ENV_EXTRA_FILES` of F: declared by F's `.env`, then `.env.local` (`.env.local` wins), comma-separated, each item trimmed, empty items dropped, each path relative to the declaring file's folder. For the starting folder only, a value in the environment is a declaration that replaces the files' (relative to the current directory; an empty value declares an empty list), unless that value is exactly the `extra` list of `LDENV_CONTEXT` (an outer run's export, not a declaration).
+`ENV_EXTRA_FILES` of F: declared by F's `.env`, then `.env.local` (`.env.local` wins), comma-separated, each item trimmed, empty items dropped, each path relative to the declaring file's folder. For the starting folder of a run outside a chain only, a value in the environment is a declaration that replaces the files' (relative to the current directory; an empty value declares an empty list). Inside a chain it is an ordinary variable (the outer's values already reach this run as environment).
 
 ### 3.3 Folder declarations
 
@@ -112,7 +112,7 @@ In F's `.env` or `.env.local` (`.env.local` wins), relative to the declaring fil
 - `ENV_OVERRIDE_FOLDER=<folder>`: the result of that folder (3.4) beats F's files.
 - `ENV_BASE_FOLDER=<folder>`: that folder's files are merged with F's by kind (3.4).
 
-Rules: a declared folder that does not exist is an error; a cycle is an error naming the folders; one folder declared as both is an error; a base folder that itself declares an override is an error. `ENV_ROOT_FOLDER` in a file is an error (`ldenv: ENV_ROOT_FOLDER is replaced by ENV_OVERRIDE_FOLDER (that folder decides) or ENV_BASE_FOLDER (that folder fills in)`). Declarations are never passed to the command, nor visible to `${X}`, nor to `@@`.
+Rules: an empty value is no declaration (so `.env.local` can cancel the one of `.env`); a declared folder that does not exist is an error; a cycle is an error naming the folders; one folder declared as both is an error; a base folder that itself declares an override is an error. `ENV_ROOT_FOLDER` in a file is an error (`ldenv: ENV_ROOT_FOLDER is replaced by ENV_OVERRIDE_FOLDER (that folder decides) or ENV_BASE_FOLDER (that folder fills in)`). Declarations are never passed to the command, nor visible to `${X}`, nor to `@@`.
 
 ### 3.4 The result of a folder
 
@@ -125,7 +125,7 @@ The result of folder F (with mode M) is a set of values, computed as layers from
 
 A folder reached twice (through two declarations) contributes at both positions; the higher one wins for every key it defines.
 
-The command's environment is: the environment, plus every key of the result of the current folder (except the declarations and `ENV_EXTRA_FILES`), plus `ENV_EXTRA_FILES` set to the absolute paths of all loaded extra-file declarations joined by `,` (when any folder declared one), plus `LDENV_CONTEXT` (2.3), plus the assignments (1.2).
+The command's environment is: the environment, plus every key of the result of the current folder (except the declarations `ENV_OVERRIDE_FOLDER`, `ENV_BASE_FOLDER`, `ENV_EXTRA_FILES`), plus `LDENV_CONTEXT` (2.3), plus the assignments (1.2).
 
 `ldrun` computes nothing of this: the command's environment is the environment, plus the mode variable, `LDENV_CONTEXT` (with `folders` from the outer context only) and the assignments.
 
@@ -166,8 +166,9 @@ In every argument of every command (not the command name itself) and in assignme
 
 - The command (or sequence) runs; when a watched file changes, the running command is stopped, the files are loaded again from the base environment, and the command (sequence) starts again from its first command.
 - Watched: the candidate files (2.2) of the current folder and of every declared folder, recursively, existing or not, and the extra files, each by its own path (a missing file or folder is watched until it appears), EXCEPT folders listed in `LDENV_CONTEXT.folders` (their values come from the outer run). The watch set is recomputed at every reload. Events are debounced 200 ms.
-- Stopping: the command runs in its own process group; SIGTERM to the group, SIGKILL after 5 s. On Linux the command also gets `PR_SET_PDEATHSIG` (SIGKILL). On Windows a job object.
-- Terminal: when ldenv's process group is the terminal's foreground group, the command's group is made the foreground group while it runs (it reads the terminal and gets Ctrl+C directly). When the command dies of SIGINT or SIGQUIT and no reload is pending, ldenv takes the terminal back and dies of the same signal.
+- Stopping: the command runs in its own process group; SIGTERM to the group, then SIGKILL to what is left of the group once it is empty or after 5 s. On Linux the command also gets `PR_SET_PDEATHSIG` (SIGKILL). On Windows, `taskkill /T /F` on the command's tree.
+- Terminal: when ldenv's process group is the terminal's foreground group, the command's group is made the foreground group (before the command starts) while it runs: it reads the terminal and gets Ctrl+C directly. When the command dies of SIGINT or SIGQUIT and no reload is pending, ldenv takes the terminal back and dies of the same signal. Ctrl+Z (job control) is not supported in watch mode.
+- An error while loading watches the files that loading reached, so fixing the faulty file reloads.
 - An error while reloading (a missing `@@` variable, a cycle, an unreadable file) is printed; ldenv waits for the next change.
 - SIGINT, SIGTERM, SIGHUP, SIGQUIT to ldenv: stop the command (as above) and exit with the signal.
 - Messages on stderr: `ldenv: <path> changed, restarting`, and with `--verbose` the loaded files.
@@ -187,7 +188,7 @@ One command, no `-w`: on Unix, ldenv replaces itself with the command (`execve`)
 
 ### 7.3 Sequences
 
-ldenv stays as a parent, runs the commands one by one (in ldenv's process group), forwards SIGINT, SIGTERM, SIGHUP, SIGQUIT to the running command, stops the sequence when a command fails or dies, and exits with that status (re-raising the signal on itself).
+ldenv stays as a parent, runs the commands one by one (in ldenv's process group), forwards SIGINT, SIGTERM, SIGHUP, SIGQUIT to the running command (not SIGINT / SIGQUIT from the terminal, which the command already got: it decides), stops the sequence when a command fails or dies or ldenv was asked to stop, and exits with that status (re-raising the signal on itself). Signals ignored when ldenv started (nohup) stay ignored.
 
 ### 7.4 Output
 
@@ -197,7 +198,7 @@ ldenv writes nothing on success. `--verbose` writes on stderr: the mode and how 
 
 `import {loadEnv, loadEnvWithInfo} from 'ldenv'`:
 
-- `loadEnv(options?)` computes the result of a folder (sections 2 to 4) and writes its values into `process.env` (keys already present are not changed; the mode variable is set), sets `LDENV_CONTEXT`, and returns the values.
+- `loadEnv(options?)` computes the result of a folder (sections 2 to 4) and writes its values into `process.env` (keys already present are not changed; the mode variable is set), and returns the values. It reads `LDENV_CONTEXT` (the chain rules apply) but does not write it.
 - `loadEnvWithInfo(options?)` returns `{env, loadedFiles, extraFiles, folders, mode}`.
 - Options: `mode`, `defaultMode`, `modeVar` (string or list of names: the first non-empty gives the mode, the mode is written to all; replaces `useModeEnv`, which stays as an alias), `folder` (the folder to load, default the current directory), `defaultEnvFile`.
 - The chain rules (2.3) apply: inside a locked chain a different `mode` option throws.

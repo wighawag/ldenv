@@ -46,27 +46,12 @@ fn load_case(case: &Value) -> Value {
     match load::load(&opts, mode.as_deref()) {
         Err(e) => json!({"error": e.to_string()}),
         Ok(l) => {
-            let outer = ctx.unwrap_or_default();
-            let mut c = Context {
-                mode: mode.clone(),
-                folders: outer.folders.clone(),
-                extra: outer.extra.clone(),
-            };
-            for f in &l.folders_read {
-                if !c.folders.contains(f) {
-                    c.folders.push(f.clone());
-                }
-            }
-            if let Some(x) = &l.extra_export {
-                c.extra = x.clone();
-            }
             let mut values = l.values.clone();
             values.sort();
             json!({
                 "mode": mode,
                 "values": values,
-                "extra": l.extra_export.as_ref().map(|x| x.iter().map(|p| p.to_string_lossy().into_owned()).collect::<Vec<_>>().join(",")),
-                "context": c.to_json(),
+                "context": l.context.to_json(),
                 "loadedFiles": l.loaded_files,
                 "extraFiles": l.extra_files,
                 "watch": l.watch,

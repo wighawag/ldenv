@@ -192,9 +192,9 @@ export class Sandbox {
 		this.root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'ldenv-acceptance-')));
 		this.bin = path.join(this.root, '.bin');
 		fs.mkdirSync(this.bin);
-		// the binary under both names: the name selects the role
+		// the two binaries (ldrun next to ldenv)
 		fs.symlinkSync(ldenvBinary(), path.join(this.bin, 'ldenv'));
-		fs.symlinkSync(ldenvBinary(), path.join(this.bin, 'ldrun'));
+		fs.symlinkSync(path.join(path.dirname(ldenvBinary()), 'ldrun'), path.join(this.bin, 'ldrun'));
 		// the probe directly (no shell in between: a shell adds PWD, SHLVL)
 		const probe = path.join(this.bin, 'probe');
 		fs.writeFileSync(probe, `#!${process.execPath}\nrequire(${JSON.stringify(PROBE)});\n`);
