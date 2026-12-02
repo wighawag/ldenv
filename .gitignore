@@ -13,3 +13,6 @@ plans/
 
 # cargo
 target/
+
+# assembled by scripts/npm-packages.mjs
+bin/packages.json

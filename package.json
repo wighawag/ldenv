@@ -1,7 +1,7 @@
 {
   "name": "ldenv",
   "version": "0.8.0",
-  "description": "load multiple env files based on mode",
+  "description": "Load .env files by mode and run commands with them: a native CLI (ldenv, ldrun) and a JavaScript library (loadEnv)",
   "publishConfig": {
     "access": "public"
   },
@@ -10,7 +10,8 @@
   "module": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "ldenv": "dist/cli.cjs"
+    "ldenv": "bin/ldenv.cjs",
+    "ldrun": "bin/ldrun.cjs"
   },
   "dependencies": {},
   "devDependencies": {
@@ -22,9 +23,7 @@
     "tsup": "^6.7.0",
     "typedoc": "^0.23.28",
     "typescript": "^4.9.5",
-    "vitest": "^4.1.2",
-    "dotenv": "^16.0.3",
-    "dotenv-expand": "^12.0.3"
+    "vitest": "^4.1.2"
   },
   "scripts": {
     "prepare": "set-defaults .vscode",
@@ -38,6 +37,29 @@
     "gen-docs": "typedoc --out docs src",
     "serve-docs": "ipfs-emulator --only -d docs -p 8080",
     "test:acceptance": "pnpm --filter ldenv-acceptance test",
-    "test:difftest": "cargo build -q -p ldenv-difftest && node difftest/run.mjs"
-  }
+    "test:difftest": "cargo build -q -p ldenv-difftest && node difftest/run.mjs",
+    "test:npm": "bash scripts/test-npm-packages.sh"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wighawag/ldenv.git"
+  },
+  "homepage": "https://github.com/wighawag/ldenv#readme",
+  "files": [
+    "dist",
+    "bin"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "optionalDependencies": {}
 }

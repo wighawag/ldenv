@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.0
+
+ldenv is now a native binary (Rust), with a redesigned command line. The npm package keeps the `loadEnv` library (rewritten to the same rules) and installs the binary for your platform. The specification is `spec/ldenv.md`; the reasons for each change are in `spec/redesign.md`. A migration script rewrites existing scripts (`scripts/migrate-0.8.mjs`).
+
+### No process left behind
+
+- With one command and no `-w`, ldenv replaces itself with the command (exec): no ldenv process stays while the command runs (in 0.7 a Node process of about 84 MB RSS stayed under every command). Signals go straight to the command, and its status is ldenv's.
+- With `~~` or `-w`, ldenv stays as a parent of about 4 MB RSS, forwards signals and exits with the command's status (dying of the same signal).
+
+### Breaking changes
+
+- `@=NAME=value` is replaced by `NAME=value` before the command: `ldenv HARDHAT_FORK=@@MODE tsx @@`.
+- `@@` references: a name ends at the first non-name character (`@@MODE.json`), braces for the rest: `@@{X:-default}`, `@@{X-}`, `@@{A,B}`, `@@{X_@@MODE}`. The `@:` forms and the `:NAME:` composition are gone. No argument is dropped any more (an empty value is an empty argument).
+- The final `@@` slot never takes an argument starting with `-` as the mode, and `MODE` from the environment counts when no mode follows it.
+- `~~` is a separator (`ldenv a ~~ b` runs a then b); a closing `~~` is still accepted, but a script ending in `~~ @@` must become `... @@`. Extra arguments go to the last command.
+- `${X}` in files resolves to the final value of X, whichever file sets it (0.7: only variables defined earlier); a self reference extends the lower files' value; a cycle is an error; the JavaScript quirks of dotenv-expand are gone. `${MODE}` sees the resolved mode.
+- `ENV_ROOT_FOLDER` is replaced by `ENV_OVERRIDE_FOLDER` (that folder decides) and `ENV_BASE_FOLDER` (that folder fills in). `.root.env` and `MODE_ENV` are gone.
+- Nested runs: the first ldenv of a chain fixes the mode (`LDENV_CONTEXT`); an inner run asking for another mode is an error.
+- ldenv's messages (`--verbose`, watch notices, errors) are on stderr, prefixed `ldenv:`. Its own errors exit 2; a command not found exits 127.
+- Watch mode watches the exact env files (not a folder tree), stops the whole process tree on restart, and keeps watching after an error.
+
+### New
+
+- `ldrun`: the same command line without loading files.
+- `--help`, `--version`, `--`, long option names (`--mode`, `--default-mode`, `--mode-var`, `--no-parse`, `--watch`).
+
 ## 0.7.0
 
 ### New: `ENV_EXTRA_FILES`

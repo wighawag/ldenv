@@ -2,7 +2,7 @@
 
 A second pass over the behaviour written down in [`cli-spec.md`](cli-spec.md), this time asking what a user would EXPECT, with breaking changes allowed. Each section says what ldenv does today, what is wrong with it, what I propose, and what it costs the projects that use ldenv.
 
-Revision 6. Revision 2 followed an independent review that treated any breakage of an existing script as a blocker; the human's rule is that breaking is fine when it makes ldenv better and existing usage can be migrated. Revision 3 restored the more intuitive choice for sequences (section 1); revision 5 settles folders and nested runs (section 5) with explicit declarations; see [Changes after review](#changes-after-review) at the end.
+Revision 6, accepted by the human on 2026-12-02 (root scripts keep ldenv; session launchers move to ldrun); the normative result is [`ldenv.md`](ldenv.md). Revision 2 followed an independent review that treated any breakage of an existing script as a blocker; the human's rule is that breaking is fine when it makes ldenv better and existing usage can be migrated. Revision 3 restored the more intuitive choice for sequences (section 1); revision 5 settles folders and nested runs (section 5) with explicit declarations; see [Changes after review](#changes-after-review) at the end.
 
 ## How ldenv is used today
 

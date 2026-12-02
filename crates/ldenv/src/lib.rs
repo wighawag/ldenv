@@ -3,6 +3,7 @@
 //! The specification is `spec/ldenv.md` in the repository.
 
 pub mod args;
+pub mod cli;
 pub mod context;
 pub mod dotenv;
 pub mod expand;

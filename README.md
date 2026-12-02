@@ -1,201 +1,154 @@
-This module is both a module to be imported and a command line utility that load environment variables from dot env files
+# ldenv
 
-# Use as a command-line
-
-ldenv is a simple yet very powerful command line tool
-
-Its basic purpose is to load .env file and execute a command with the environment set for it
-
-## Basic usage:
+Load `.env` files by mode, then run a command with them.
 
 ```bash
-ldenv <command> [...args]
+ldenv vite build          # .env, .env.local, then the command
+ldenv -m production vite build
+pnpm deploy sepolia       # with "deploy": "ldenv hardhat --network @@MODE deploy @@"
 ```
 
-This will provide to `command` the environment variable set in the `.env`, `.env.local`, etc... (see [#import-as-module](#import-as-module) for details.
+ldenv is a small native binary (Linux, macOS, Windows). When it runs a single command, it **replaces itself** with that command: nothing of ldenv stays in memory, and signals go straight to the command. The npm package also contains `loadEnv`, a JavaScript library that follows the same rules for programs that load their environment themselves.
 
-## ldenv can resolve variable in the command line itself:
+The full specification is [spec/ldenv.md](spec/ldenv.md).
 
-ldenv also support resolving variable in the command and args provided.
-
-the following will display the content of the environment variable "GREETINGS" if it is defined in one of the `.env` files
+## Install
 
 ```bash
-ldenv echo @@GREETINGS
+pnpm add -D ldenv      # the ldenv and ldrun commands, and the loadEnv library
 ```
 
-contract this with using the shell (where GREETINGS will not be resolved unless the dotenv file was injected in the environment to begin with):
+npm installs the binary for your platform (an optional dependency such as `ldenv-linux-x64`); the `ldenv` command finds it and replaces itself with it. Binaries are also on the [GitHub releases](https://github.com/wighawag/ldenv/releases), and `cargo install ldenv` builds them.
+
+## Files and modes
+
+In the current folder, from lowest to highest priority:
+
+```
+.env                # always
+ENV_EXTRA_FILES     # files listed in .env (see below)
+.env.local          # always, not committed
+.env.<mode>         # with a mode
+.env.<mode>.local   # with a mode, not committed
+```
+
+A variable already set in the environment beats every file, even when it is empty: `PUBLIC_WALLET_HOST= ldenv vite build` builds with an empty `PUBLIC_WALLET_HOST`.
+
+The mode is, in order: the argument after a final `@@` (see below), `-m <mode>`, the mode of an outer ldenv, the `MODE` environment variable, the git branch with `--git`, `-d <mode>`. It is passed to the command as `MODE` (`-n <name>` picks another variable, e.g. `-n HARDHAT_NETWORK`). With no mode, only `.env` and `.env.local` are read; mode `local` reads the same two.
+
+## Values: `${X}`
+
+Values can reference other variables: `$X`, `${X}`, `${X:-default}` (unset or empty), `${X-default}` (unset), `${X:+alt}`, `${X+alt}`; `\$` is a literal dollar.
+
+```
+HOST=127.0.0.1
+URL=http://${HOST}:${PORT:-8545}
+```
+
+A reference sees the value the command will get, whichever file sets it (`.env` can reference a variable that `.env.local` or `.env.<mode>` sets). A variable referencing itself extends the value of the lower files: `PATH_EXTRA=${PATH_EXTRA}:./bin` in `.env.local` appends to the `.env` value. A cycle is an error.
+
+## Arguments: `@@NAME`
+
+Shells expand `$X` before ldenv runs, so ldenv substitutes `@@` references in the command's arguments after loading the files:
 
 ```bash
-echo $GREETINGS
+ldenv echo @@GREETING                     # the value of GREETING (an error if unset or empty)
+ldenv curl http://@@HOST:@@PORT/health    # a name ends at the first non-name character
+ldenv echo @@{NAME:-default}              # a default when unset or empty
+ldenv echo @@{NAME-}                      # empty when unset, never an error
+ldenv echo @@{A,B}                        # the first one set
+ldenv echo @@{ETH_NODE_URI_@@MODE,ETH_NODE_URI}   # a name built from the mode
 ```
 
-## default values
+`-P` passes the arguments as they are.
 
-By default, if a env variable requested is missing, ldenv will abort with an error
+## The mode from the caller: a final `@@`
+
+In a `package.json` script, a final `@@` marks where pnpm appends the caller's arguments: the first one is the mode.
+
+```json
+"deploy": "ldenv hardhat --network @@MODE deploy @@"
+```
+
+`pnpm deploy sepolia --tags x` runs `hardhat --network sepolia deploy --tags x` with `.env.sepolia`. An argument starting with `-` is never taken as the mode (`pnpm dev --port 3000` keeps the default mode). With no mode at all, it is an error.
+
+## Variables for the command
 
 ```bash
-ldenv echo @@GREETINGS
+ldenv HARDHAT_FORK=@@MODE tsx scripts/x.ts @@
 ```
 
-You can instead provide a default value, including the empty string (which is equivalent to not setting the variable):
+`NAME=value` before the command sets a variable for the command (after the files are loaded; it beats them and the environment).
+
+## Several commands: `~~`
 
 ```bash
-ldenv echo @@GREETINGS@:<default value>@:
+ldenv pnpm compile ~~ pnpm export @@MODE ~~ pnpm build @@
 ```
 
-You can also use the commas seperated list of env variable to fallback on
+Commands run one after the other while they succeed; ldenv's status is the first failure's. Extra arguments go to the last command.
+
+## Watch mode
 
 ```bash
-ldenv echo @@NON_EXISTENT,GREETINGS
+ldenv -w vite dev
 ```
 
-note that you can still provide prefix and suffix (note the need for `@:` to let ldenv know where the env name stop)
+Restarts the command when one of its env files changes (or appears, or disappears), stopping its whole process tree first (SIGTERM, then SIGKILL after 5 s).
 
-```bash
-ldenv echo _@@NON_EXISTENT,GREETINGS@:_
-```
+## Monorepos: `ENV_OVERRIDE_FOLDER` and `ENV_BASE_FOLDER`
 
-## env variable name based on another env variable
-
-ldenv allow you to resolve env variable whose name depends on another env variable too.
-
-Here we construct the env var name `TARGET_<mode>` where mode is the mode used by ldenv (see [#import-as-module](#import-as-module) ) and is specified by `-m bonjour`. this result in the env var `TARGET_bonjour`
-
-```bash
-ldenv -m bonjour echo @@GREETINGS @@TARGET_:MODE
-```
-
-## sequential execution
-
-ldenv also support executing multiple commands by wrapping further command using `~~`
-
-```bash
-ldenv echo @@NON_EXISTENT,GREETINGS ~~ echo next ~~
-```
-
-```bash
-ldenv echo @@NON_EXISTENT,GREETINGS ~~ echo next ~~ echo again ~~
-```
-
-## Watch Mode
-
-ldenv supports a watch mode that monitors `.env` files for changes and automatically re-runs your command when changes are detected.
-
-### Basic watch usage:
-
-```bash
-ldenv -w <command> [...args]
-```
-
-### Examples:
-
-Watch mode with a development server:
-
-```bash
-ldenv -w node server.js
-```
-
-Watch mode with a specific mode:
-
-```bash
-ldenv -m development -w npm run dev
-```
-
-Watch mode with sequential commands:
-
-```bash
-ldenv -w npm run build ~~ npm run serve ~~
-```
-
-### Behavior:
-
-- When any `.env` file changes, the running process receives SIGTERM for graceful shutdown
-- Environment variables are reloaded fresh from the `.env` files
-- External environment variables (set before ldenv runs) are preserved
-- The command is then re-executed with the new environment
-
-### Notes:
-
-- Watch mode monitors all loaded `.env` files (`.env`, `.env.local`, `.env.<mode>`, etc.)
-- It also watches each file listed in `ENV_EXTRA_FILES` (see [Extra files](#extra-files-env_extra_files)) by its own path, including one that does not exist yet (nor its folder): the command restarts when such a file is created, changed or removed
-- Changes are debounced to prevent rapid restarts
-- Press Ctrl+C to stop watch mode
-
-# Import As Module
-
-This module expose a single function that uses [dotenv](https://github.com/motdotla/dotenv) and [dotenv-expand](https://github.com/motdotla/dotenv-expand) to load additional environment variables from the following files in your environment directory:
+A package can declare, in its `.env`, how it relates to another folder (usually the repository root):
 
 ```
-.env                # loaded in all cases
-.env.local          # loaded in all cases, ignored by git
-.env.[mode]         # only loaded in specified mode
-.env.[mode].local   # only loaded in specified mode, ignored by git
+# contracts/.env
+ENV_OVERRIDE_FOLDER=..
 ```
 
-> ### Mode
->
-> The mode is resolved (in order) from: the `mode` option / `-m` flag / `@@` arg, then the
-> env var named by `MODE_ENV` (defaults to `MODE`), then the `defaultMode` option / `-d` flag
-> (or the current git branch when `--git` is used).
->
-> When **no mode is configured**, only `.env` and `.env.local` are loaded and the mode env
-> var (e.g. `MODE`) is **left unset** — it is no longer defaulted to `'local'`. This avoids
-> polluting the environment (note that `'local'` is reserved by some tools, e.g. Vite) while
-> keeping the same file-loading behavior.
->
-> When a mode is set, `.env.<mode>` and `.env.<mode>.local` are loaded in addition, and the
-> resolved mode is exposed via the mode env var so commands can reference it (e.g. `@@MODE`).
+- `ENV_OVERRIDE_FOLDER`: **that folder decides**. Every variable the root's files set wins over the package's own files, in every mode; the package's files are defaults. A command run in the package and the same command run from an ldenv at the root get the same values. Configure the project in the root's files (per mode in the root's `.env.<mode>`).
+- `ENV_BASE_FOLDER`: **that folder fills in**. Files are ranked by kind first (a `.env.<mode>` beats a `.env` wherever it is), then the package over the base. Use it with `ldrun` at the root (below).
 
-> Env Loading Priorities
->
-> An env file for a specific mode (e.g. `.env.production`) will take higher priority than a generic one (e.g. `.env`).
->
-> In addition, environment variables that already exist when the function is executed have the highest priority and will not be overwritten by `.env` files. This holds even when the existing value is EMPTY: `KEY= ldenv <command>` gives the command an empty `KEY`, whatever the files say.
->
-> The full order, lowest to highest: `.env`, the files of `ENV_EXTRA_FILES` (in list order), `.env.local`, `.env.<mode>`, `.env.<mode>.local`, the process environment.
->
-> `.env` files are loaded at soon as the function is invoked.
+[spec/monorepo-env.md](spec/monorepo-env.md) is a guide for projects.
 
-## Extra files (`ENV_EXTRA_FILES`)
+When an ldenv runs a command that runs ldenv again, the outer one's values reach the inner one as environment, so they win. The first ldenv of such a chain also fixes the mode: an inner one asking for another mode is an error (unset `LDENV_CONTEXT` to start a new chain).
 
-`ENV_EXTRA_FILES` declares more files to load, outside the command's folder: a comma-separated list of paths, for example a committed file of port defaults and a generated file that overrides them:
+## `ldrun`
+
+`ldrun` takes the same command line as `ldenv` (`@@`, `~~`, `-m`/`-d`/`--git`, `NAME=value`) but loads no file. It is for a root script that only forwards a mode to packages that load their own environment, and for session launchers (`ldrun -d localhost zellij ...`).
+
+## Extra files: `ENV_EXTRA_FILES`
 
 ```
 # pkg/.env
 ENV_EXTRA_FILES=../dev/ports.env,../.localup/env
-URL=http://127.0.0.1:${PORT_RPC}
 ```
 
-- It is read like `ENV_ROOT_FOLDER`: from the process environment first, else from the command folder's `.env`, then `.env.local` (the later wins). It is not itself expanded.
-- Each path is relative to the file that declares it, or to the current directory when it comes from the process environment. An empty value in the process environment disables the files a `.env` declares.
-- A missing file is silently ignored.
-- The files rank above `.env` and below `.env.local`; among them, a later file overrides an earlier one. The process environment stays highest.
-- ldenv passes `ENV_EXTRA_FILES` on to the command with the ABSOLUTE paths it resolved, so a nested ldenv running in another folder reads the same files.
-- In watch mode each listed file is watched by its own path, even when it does not exist yet.
-- `loadEnvWithInfo()` returns the resolved paths as `extraFiles` (existing or not), and the ones it loaded in `loadedFiles`.
+A comma-separated list of files, relative to the declaring file, ranked above `.env` and below `.env.local` (a later file beats an earlier one; a missing file is ignored). The command receives `ENV_EXTRA_FILES` with the absolute paths.
 
-Without `ENV_EXTRA_FILES`, ldenv reads nothing outside the command's folder (unless `ENV_ROOT_FOLDER` says otherwise).
+## The library
 
-## Variable expansion
-
-Because the module also uses [dotenv-expand](https://github.com/motdotla/dotenv-expand) (version 12) it expand variables out of the box (`$X`, `${X}`, `${X:-default}`, `${X-default}`, `${X:+alternate}`, `${X+alternate}`). To learn more about the syntax, check out their docs.
-
-Expansion is progressive: a reference sees the process environment, the keys of the `ENV_EXTRA_FILES` files, and the keys defined EARLIER, in the order of their first appearance across the files (`.env` first, then `.env.local`, and so on). ldenv puts the keys of the extra files first, so `${PORT_RPC}` in `.env` resolves to the extra files' value even when `.env` defines `PORT_RPC` itself, later. A key defined only in a later position (for example only in `.env.<mode>`, referenced from `.env`) is not seen: it expands to the default, or to an empty string. The flip side: a key that an extra file defines is expanded first, whichever file gives its final value, so a reference in its value (for example `PORT_RPC=${BASE}` in `.env.local`) only sees the process environment and the earlier extra-file keys.
-
-`ENV_EXTRA_FILES` is only honoured where `ENV_ROOT_FOLDER` is: in the process environment and in the command folder's `.env` and `.env.local`. Declared anywhere else (a `.env.<mode>`, a parent folder's `.env`), it is an ordinary variable.
-
-A process environment value is used as is: it is never expanded. A variable name containing `-` cannot be referenced (`${A-B}` means `A`, defaulting to `B`).
-
-Note that if you want to use $ inside your environment value, you have to escape it with `\.`
-
-```
-KEY=123
-NEW_KEY1=test$foo   # test
-NEW_KEY2=test\$foo  # test$foo
-NEW_KEY3=test$KEY   # test123
+```ts
+import {loadEnv} from 'ldenv';
+loadEnv({defaultMode: 'localhost'});
 ```
 
-> SECURITY NOTES
->
-> `.env.*.local` files are local-only and can contain sensitive variables. You should add `*.local` to your `.gitignore` to avoid them being checked into git.
+`loadEnv(options?)` loads the files of the current folder (or `folder`) with the same rules, writes the values into `process.env` (variables already set are kept) and returns them. Options: `mode`, `defaultMode`, `modeVar` (a name or a list), `folder`, `defaultEnvFile`. `loadEnvWithInfo` also returns the files read and the mode. Inside a command run by ldenv, it agrees with the ldenv that started it.
+
+## Exit codes
+
+The command's status (its exit code, or death by the same signal); 127 when the command is not found, 126 when it cannot be run; 2 for ldenv's own errors (printed on stderr, prefixed `ldenv:`).
+
+## Development
+
+```bash
+cargo build --release -p ldenv   # the binaries
+pnpm build                       # the library
+pnpm test                        # library unit tests
+pnpm test:acceptance             # the binary against the spec (acceptance/)
+pnpm test:difftest               # the binary against the library on random input (difftest/)
+pnpm test:npm                    # the npm packaging, end to end (Linux x64)
+```
+
+## Release
+
+Maintainers: a tag `v<version>` (the same version in `crates/ldenv/Cargo.toml` and `package.json`) makes `.github/workflows/release.yml` (cargo-dist) build the binaries for every platform, create the GitHub release, and publish the npm packages (`.github/workflows/publish-npm.yml`, npm trusted publishing, no token). Before the first release, `scripts/npm-bootstrap.sh` creates the per-platform package names on npm so that a trusted publisher can be registered for each. Publishing the crate (`cargo publish -p ldenv`) is a separate manual step.

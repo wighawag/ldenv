@@ -8,3 +8,6 @@ description = "Differential testing helper: runs ldenv's parser and expansion on
 [dependencies]
 ldenv = { path = "../ldenv" }
 serde_json = { version = "1", features = ["preserve_order"] }
+
+[package.metadata.dist]
+dist = false

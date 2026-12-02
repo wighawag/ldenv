@@ -2,7 +2,10 @@
 name = "ldenv"
 version = "0.8.0"
 edition = "2024"
-description = "Load .env files by mode and run a command with them"
+description = "Load .env files by mode and run a command with them (and ldrun: the same command line without files)"
+keywords = ["dotenv", "env", "cli", "mode", "monorepo"]
+categories = ["command-line-utilities", "development-tools"]
+readme = "../../README.md"
 license = "MIT"
 repository = "https://github.com/wighawag/ldenv"
 homepage = "https://github.com/wighawag/ldenv#readme"
@@ -10,6 +13,10 @@ homepage = "https://github.com/wighawag/ldenv#readme"
 [[bin]]
 name = "ldenv"
 path = "src/main.rs"
+
+[[bin]]
+name = "ldrun"
+path = "src/bin/ldrun.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
