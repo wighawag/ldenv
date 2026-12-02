@@ -31,6 +31,10 @@ const compare = process.argv.includes('--compare');
 const changes = [];
 const notes = [];
 
+// how a package relates to the root (see spec/monorepo-env.md)
+const DECLARATION = 'LDENV_OVERRIDE_FOLDER';
+const DECLARATION_COMMENT = "# the root folder's files decide; this package's files are defaults (ldenv 0.8)";
+
 const SKIP = new Set([
 	'node_modules',
 	'.git',
@@ -324,25 +328,18 @@ for (const file of files) {
 		if (next !== text) write(file, next, 'ldenv commands rewritten');
 	} else if (/^\.env(\..*)?$/.test(base)) {
 		const text = fs.readFileSync(file, 'utf8');
-		if (/^\s*(export\s+)?ENV_EXTRA_FILES\s*=/m.test(text) && !dryRun) {
-			fs.writeFileSync(
-				file,
-				text.replace(/^(\s*(?:export\s+)?)ENV_EXTRA_FILES(\s*=)/m, '$1LDENV_EXTRA_FILES$2'),
-			);
+		let next = text;
+		const why = [];
+		if (/^\s*(export\s+)?ENV_EXTRA_FILES\s*=/m.test(next)) {
+			next = next.replace(/^(\s*(?:export\s+)?)ENV_EXTRA_FILES(\s*=)/m, '$1LDENV_EXTRA_FILES$2');
+			why.push('ENV_EXTRA_FILES -> LDENV_EXTRA_FILES');
 		}
-		if (/^\s*(export\s+)?ENV_EXTRA_FILES\s*=/m.test(text))
-			changes.push(`${path.relative(project, file)}: ENV_EXTRA_FILES -> LDENV_EXTRA_FILES`);
-		if (/^\s*(export\s+)?ENV_ROOT_FOLDER\s*=/m.test(text)) {
-			let next = text.replace(
-				/^(\s*(?:export\s+)?)ENV_ROOT_FOLDER(\s*=)/m,
-				'$1LDENV_OVERRIDE_FOLDER$2',
-			);
-			next = next.replace(
-				/^#.*child folder's vars takes precedence.*$/m,
-				"# the root folder's files decide; this package's files are defaults (ldenv 0.8)",
-			);
-			write(file, next, 'ENV_ROOT_FOLDER -> LDENV_OVERRIDE_FOLDER');
+		if (/^\s*(export\s+)?ENV_ROOT_FOLDER\s*=/m.test(next)) {
+			next = next.replace(/^(\s*(?:export\s+)?)ENV_ROOT_FOLDER(\s*=)/m, `$1${DECLARATION}$2`);
+			next = next.replace(/^#.*child folder's vars takes precedence.*$/m, DECLARATION_COMMENT);
+			why.push(`ENV_ROOT_FOLDER -> ${DECLARATION}`);
 		}
+		if (next !== text) write(file, next, why.join(', '));
 	}
 }
 
@@ -351,7 +348,7 @@ if (rootHasEnv) {
 		const env = path.join(dir, '.env');
 		const declares = ['.env', '.env.local'].some((f) => {
 			try {
-				return /^\s*(export\s+)?ENV_(OVERRIDE|BASE|ROOT)_FOLDER\s*=/m.test(
+				return /^\s*(export\s+)?(LD)?ENV_(OVERRIDE|BASE|ROOT)_FOLDER\s*=/m.test(
 					fs.readFileSync(path.join(dir, f), 'utf8'),
 				);
 			} catch {
@@ -360,10 +357,10 @@ if (rootHasEnv) {
 		});
 		if (declares) continue;
 		const rel = path.relative(dir, project) || '.';
-		const line = `# the root folder's files decide; this package's files are defaults (ldenv 0.8)\nLDENV_OVERRIDE_FOLDER=${rel}\n`;
+		const line = `${DECLARATION_COMMENT}\n${DECLARATION}=${rel}\n`;
 		if (fs.existsSync(env))
-			write(env, line + fs.readFileSync(env, 'utf8'), `declares LDENV_OVERRIDE_FOLDER=${rel}`);
-		else write(env, line, `created, declares LDENV_OVERRIDE_FOLDER=${rel}`);
+			write(env, line + fs.readFileSync(env, 'utf8'), `declares ${DECLARATION}=${rel}`);
+		else write(env, line, `created, declares ${DECLARATION}=${rel}`);
 	}
 }
 
@@ -379,6 +376,7 @@ if (compare && !dryRun) {
 		'MODE',
 		'ENV_ROOT_FOLDER',
 		'LDENV_OVERRIDE_FOLDER',
+		'LDENV_BASE_FOLDER',
 		'LDENV_CONTEXT',
 		'LDENV_EXTRA_FILES',
 	];
