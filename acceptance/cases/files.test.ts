@@ -299,11 +299,11 @@ describe('parsing (spec 3.1)', () => {
 	});
 
 	it('PARSE-006 integer-like keys are ordinary keys', async () => {
-		expect(await parsed('A=x\n1=${A}\nB=${1}\n', ['A', '1', 'B'])).toEqual({
-			A: 'x',
-			'1': 'x',
-			B: '${1}',
-		});
+		expect(await parsed('A=x\n1=${A}\nB=${1}\n', ['A', 'B'])).toEqual({A: 'x', B: '${1}'});
+		// Node hides a variable named 1 from process.env where /proc is missing (macOS)
+		const s = sandbox();
+		s.write('.env', 'A=x\n1=${A}\n');
+		expect((await s.run(['printenv', '1'])).stdout).toBe('x\n');
 	});
 
 	it('PARSE-007 __proto__ and constructor are ordinary keys', async () => {
@@ -326,6 +326,8 @@ describe('parsing (spec 3.1)', () => {
 		const s = sandbox();
 		s.write('.env', 'A=1');
 		const r = await s.run(['probe']);
-		expect(Object.keys(probeOf(r).env).sort()).toEqual(['A', 'HOME', 'LDENV_CONTEXT', 'PATH']);
+		// macOS adds __CF_USER_TEXT_ENCODING to every process
+		const keys = Object.keys(probeOf(r).env).filter((k) => !k.startsWith('__CF_'));
+		expect(keys.sort()).toEqual(['A', 'HOME', 'LDENV_CONTEXT', 'PATH']);
 	});
 });
