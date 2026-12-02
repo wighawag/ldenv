@@ -52,3 +52,8 @@ The review is in [`code-review.md`](code-review.md). This page explains, for eac
 ## Not changed
 
 The reviewer listed what is not worth simplifying, and I agree: the exact dotenv syntax, the `@@{...}` syntax, self references, the slot rules, the mode lock, base folders, and file polling in watch mode.
+
+## Decided by the human
+
+- The reviewer's B4 (drop "an inner ldenv takes the outer's mode before `$MODE`", spec 2.1 step 2): kept, so a nested script using `-n` (for example `ldenv -n HARDHAT_NETWORK tsx @@` run in a terminal of a zellij session started by ldenv) inherits the session's mode.
+- B7 (static musl Linux binaries instead of glibc): done.
