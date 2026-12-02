@@ -551,7 +551,7 @@ mod tests {
             }
         }
         fn p(&self, rel: &str) -> PathBuf {
-            fs::canonicalize(self.dir.path()).unwrap().join(rel)
+            canonical_folder(self.dir.path()).unwrap().join(rel)
         }
         fn w(&self, rel: &str, content: &str) {
             let p = self.p(rel);
