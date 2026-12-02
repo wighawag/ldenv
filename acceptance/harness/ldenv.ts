@@ -289,7 +289,7 @@ export class Sandbox {
 
 	cleanup() {
 		for (const pid of this.pids) killGroup(pid, 'SIGKILL');
-		fs.rmSync(this.root, {recursive: true, force: true});
+		fs.rmSync(this.root, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
 	}
 }
 
