@@ -2,7 +2,7 @@
 
 A second pass over the behaviour written down in [`cli-spec.md`](cli-spec.md), this time asking what a user would EXPECT, with breaking changes allowed. Each section says what ldenv does today, what is wrong with it, what I propose, and what it costs the projects that use ldenv.
 
-Revision 4 (revision 3 plus the second review's notes). Revision 2 followed an independent review that treated any breakage of an existing script as a blocker; the human's rule is that breaking is fine when it makes ldenv better and existing usage can be migrated. Revision 3 restores the more intuitive choices for sequences (section 1) and nested runs (section 5) with their migration; see [Changes after review](#changes-after-review) at the end.
+Revision 5. Revision 2 followed an independent review that treated any breakage of an existing script as a blocker; the human's rule is that breaking is fine when it makes ldenv better and existing usage can be migrated. Revision 3 restored the more intuitive choice for sequences (section 1); revision 5 settles folders and nested runs (section 5) with explicit declarations; see [Changes after review](#changes-after-review) at the end.
 
 ## How ldenv is used today
 
@@ -59,6 +59,10 @@ Problems:
 - `-P` (`--no-parse`) disables `@@NAME` substitution only; the slot still works.
 - Migration: `~~ @@` at the end of a script becomes `@@`, and every trailing `~~` is dropped (exact, since empty segments are ignored). Plain sh scripts that feed ldenv (catacombs' and stratagems' `_contracts:*`, ending in `~~`) work either way and are left alone. The two errors above catch whatever the migration misses, whatever the caller passes.
 
+### 1b. `ldrun`: the same command line without files
+
+A second command name of the same package and binary, `ldrun`, does everything of this section and of sections 2 to 4 (the slot, `-m`/`-d`/`--git`/`-n`, `@@` substitution from the environment, `NAME=value`, `~~` sequences, the mode exported and fixed for the chain, `-w` excluded) but loads no file. It is for a root that only orchestrates packages which load their own environment (the `ENV_BASE_FOLDER` layout of section 5). The existing projects keep ldenv at their root; nothing is migrated to `ldrun`.
+
 ## 2. Mode resolution
 
 Mode = the slot, else `-m`, else `$MODE` (or the variable named by `-n`), else the `--git` branch, else `-d`, else none. The mode is exported to the command as `MODE` (or the `-n` name). This propagation is what makes a zellij session work: `ldenv -d localhost zellij ...` exports `MODE=localhost`, and every pane's ldenv inherits it.
@@ -100,39 +104,48 @@ Proposal, the `env(1)` form before the command: `ldenv HARDHAT_FORK=@@MODE tsx @
 
 - `NAME=value` arguments may come after ldenv's options and before the command; `--` ends options and assignments (for a command whose name contains `=`).
 - Evaluated after the mode is resolved and the files are loaded (the value may use `@@MODE` from the slot), left to right (a later assignment may use an earlier one), with `@@` substitution unless `-P`.
-- They set the variable for every command of the run, beating the files AND the process environment (as with `env(1)`), and are visible to `@@NAME` in the arguments, not to `${X}` in the `.env` files. For a nested ldenv they are ordinary environment (never listed in `LDENV_FILE_KEYS`).
-- They cannot set the mode variable, `ENV_ROOT_FOLDER`, `ENV_EXTRA_FILES` or the `LDENV_*` variables (error: those are read before, or are ldenv's own).
+- They set the variable for every command of the run, beating the files AND the process environment (as with `env(1)`), and are visible to `@@NAME` in the arguments, not to `${X}` in the `.env` files. For a nested ldenv they are ordinary environment.
+- They cannot set the mode variable, `ENV_OVERRIDE_FOLDER`, `ENV_BASE_FOLDER`, `ENV_EXTRA_FILES` or the `LDENV_*` variables (error: those are read before, or are ldenv's own).
 - `@=` goes away: all 43 uses are in the first command and only feed the child, so moving them to the front is exact (migration script).
 
-## 5. Files and precedence
+## 5. Files, folders and precedence
 
 ### Today
 
-`.env` < the `ENV_EXTRA_FILES` files < `.env.local` < `.env.<mode>` < `.env.<mode>.local` < the process environment (wins even when empty). With `ENV_ROOT_FOLDER`, each name is also looked up in the parent folders up to it, a nearer file beating a farther one of the same name. A nested ldenv (an ldenv run by a command of another ldenv) sees everything the outer one loaded as process environment, so the outer files beat all of its own.
+`.env` < the `ENV_EXTRA_FILES` files < `.env.local` < `.env.<mode>` < `.env.<mode>.local` < the process environment (wins even when empty). With `ENV_ROOT_FOLDER`, each name is also looked up in the parent folders up to it, a nearer file beating a farther one of the same name (kind first, then nearest). A nested ldenv (an ldenv run by a command of another ldenv) sees everything the outer one loaded as process environment, so the outer files beat ALL of its own.
 
-Problem: the same files give opposite results depending on how the command is reached. In catacombs, `contracts/.env` declares `ENV_ROOT_FOLDER=..`. Run in `contracts/`, ldenv reads the root `.env` too, and `contracts/.env` wins (nearer): `ETH_NODE_URI_localhost=http://127.0.0.1:8545`. Run from the root (`ldenv pnpm --filter ./contracts ...`, whose script runs ldenv again), the root `.env` wins (process environment): `http://localhost:8545`. A user cannot predict which file sets a value without knowing the call chain.
+Problem: the same files give opposite results depending on how the command is reached. In catacombs, `contracts/.env` declares `ENV_ROOT_FOLDER=..`. Run in `contracts/`, `contracts/.env` wins (nearer): `ETH_NODE_URI_localhost=http://127.0.0.1:8545`. Run from the root (`ldenv pnpm --filter ./contracts ...`, whose script runs ldenv again), the root `.env` wins (process environment): `http://localhost:8545`.
+
+Revisions 1 to 4 tried to make a nested run reproduce the single-run result by tracking, in the environment, which values the outer ldenv took from files. Every variant had an undetectable corner (an environment variable does not say who set it; a script between two levels re-setting a value to the same thing is invisible). Revision 5 instead makes the direction an explicit declaration of the package, and picks rules under which a nested run and a direct run agree without any tracking.
 
 ### Proposal
 
-**A nested run gives the same result as a single run.** The outer ldenv's folders count as parent folders of the inner one:
+A package declares how it relates to another folder (usually the repo root), in its `.env` or `.env.local` or in the environment, like `ENV_EXTRA_FILES`:
 
-- The order stays: [`defaultEnvFile` (library only)], `.env`, the `ENV_EXTRA_FILES` files, `.env.local`, `.env.<mode>`, `.env.<mode>.local`, then what YOU set in the environment (wins even when empty). Within one kind, a nearer folder beats a farther one.
-- The outer ldenv passes on, in one variable `LDENV_CONTEXT` (JSON): the folders it read (absolute, farthest first), its resolved mode, and the keys it set from files with a fingerprint of each value (the first 16 hex digits of the SHA-256 of the value, the same in the CLI and the library).
-- The inner ldenv (or the library) uses it when two conditions hold: every outer folder is its own folder or an ancestor of it (all surveyed chains go from a root into a sub-package; a pane `cd`'d into another project does not inherit the first project's files), and its resolved mode is the outer's mode. Then it looks up its file names in the outer folders too (farther than its own, a folder counted once), re-reads them, and ignores the process value of a key the outer set from files unless the value changed in between (the fingerprint differs: someone set it on purpose, `FOO=x pnpm ...`, and it wins as any environment value does). Since its folders include the outer's and the mode is the same, every outer key is re-derived. Otherwise (another mode, an unrelated folder, no `LDENV_CONTEXT`), the outer values are ordinary environment and win, as today.
-- `ENV_EXTRA_FILES` and `ENV_ROOT_FOLDER` are never in the fingerprint list: they are control keys, passed on as absolute paths and read as process environment (the inner then loads the same extra files; extra files declared by the inner's own `.env` are ignored when the environment declares them, as today).
-- Each level emits its own `LDENV_CONTEXT` (its folders, which include the outer's, its mode, the fingerprints of ITS final file values), so three levels and more work the same way.
-- Limits, documented: a value set on purpose to exactly the file's value (including `export X=` over a file's `X=`) is indistinguishable from the inherited one and the files decide (unset `LDENV_CONTEXT` to opt out); a tool that strips `LDENV_CONTEXT` but passes the values (`env -i`, sudo, strict-env task runners) falls back to "outer wins". On Windows, names and paths compare case-insensitively.
-- Considered and not chosen: passing each value with its file kind and layering it at a farther rank, without re-reading. Simpler (no folders, no re-reading), but `${X}` in an outer file would not see an inner override, so a nested run would still differ from a single run.
-- mirror-etherplay-conquest-eth keeps its behaviour: `subgraph:deploy sepolia` at the root loads the root `.env.sepolia`, a mode file, which beats `subgraph/.env`, a base file, wherever each lives: `SUBGRAPH_NAME=conquest-sepolia`.
-- catacombs and stratagems change, to the value a direct run in `contracts/` already gives (`http://127.0.0.1:8545` instead of `http://localhost:8545` through the root).
-- The library (`loadEnv` inside a command ldenv runs, e.g. a `hardhat.config.ts`) follows `LDENV_CONTEXT` the same way. Under `ldenv -n HARDHAT_NETWORK ...` the library resolves no mode (it reads `MODE`), which differs from the CLI's, so it sees the CLI's values as environment, exactly as today.
-- Watch mode in an inner ldenv watches the inherited folders too.
+- **`ENV_OVERRIDE_FOLDER=..`: "that folder decides".** The values of that folder beat the package's own, whatever the mode: FOLDER first. Order: package's files (in their usual order) < the override folder's files (in their usual order) < the environment.
+  - This is exactly what ldenv at the root does today when it runs into the package (the outer values arrive as environment and beat every file of the package), so a direct run in the package and a run through the root give the same values, with nothing to track.
+  - Rule for users: a key the override folder defines is configured THERE, per mode in its `.env.<mode>`; the package's files only provide defaults for it (they are used when the package runs without the override folder, or for keys the override folder does not define).
+  - mirror: the root `.env.sepolia` beats `subgraph/.env`; `web/.env.default` keeps losing to the root `.env` for its 6 shared keys (as today). catacombs/stratagems: the root's `ETH_NODE_URI_localhost` wins in both kinds of run (today a direct run in `contracts/` gives `contracts/.env`'s).
+- **`ENV_BASE_FOLDER=..`: "that folder fills in what I do not say".** KIND first, then the package over the base: base `.env` < package `.env` < [extra files] < base `.env.local` < package `.env.local` < base `.env.<mode>` < package `.env.<mode>` < base `.env.<mode>.local` < package `.env.<mode>.local` < the environment. A mode file beats a generic one wherever it lives (the base's `.env.sepolia` beats the package's `.env`), and the package wins between files of the same kind. This is today's `ENV_ROOT_FOLDER` single-run rule.
+  - Meant for a layout where the root only shares defaults and each package loads its own environment: the root runs `ldrun` (section 1b), not ldenv, so nothing loads above the package.
+  - The one conflict is reported, not resolved silently: an inner ldenv whose `ENV_BASE_FOLDER` is a folder that an outer ldenv already loaded would see the base's values arrive as environment and beat its own, the opposite of what it declares. It stops: `ldenv: ../ is this folder's ENV_BASE_FOLDER, but an outer ldenv already loaded it: run the outer command with ldrun`.
+- **Chains.** A declared folder contributes what ldenv would give if run THERE (its own `ENV_OVERRIDE_FOLDER`, `ENV_BASE_FOLDER` and `ENV_EXTRA_FILES` included, with the same mode), recursively. A cycle is an error naming the folders. A package may declare both (base below, override above).
+- **Declaration.** The environment first (a relative path is relative to the current folder), else the package's `.env`, then `.env.local` (relative to the declaring file). A declaration in the environment counts as yours and stays in effect for nested runs; a declaration read from a file is not passed on as a value (the command gets it as an absolute path, like `ENV_EXTRA_FILES`).
+- **Nested runs**, otherwise: as today, the outer's values are environment and win. With `ENV_OVERRIDE_FOLDER` that is the declared behaviour; with `ENV_BASE_FOLDER` it is the reported conflict above; with neither, the outer simply provides environment.
+- **`ENV_ROOT_FOLDER` is removed** (an error naming the two new variables). The migration turns catacombs' and stratagems' `ENV_ROOT_FOLDER=..` into `ENV_OVERRIDE_FOLDER=..`, and adds `ENV_OVERRIDE_FOLDER=..` to the packages of mirror and bleeps that the root runs into, so their direct runs match the runs through the root.
+- `.root.env` is removed (no use, read untrimmed). `ENV_EXTRA_FILES` stays as designed for localup, at its place inside its folder's order.
 
-Also:
+### The mode of a chain
 
-- `ENV_ROOT_FOLDER` compares whole path components (Q19) and is passed to the command as an ABSOLUTE path (like `ENV_EXTRA_FILES`), so a relative `..` does not change meaning for a child running elsewhere. (A nested ldenv with a matching context gets its folders from `LDENV_CONTEXT` anyway.)
-- Remove `.root.env` (no use, read untrimmed).
-- Keep `ENV_EXTRA_FILES` as designed for localup.
+The first ldenv (or ldrun) of a chain fixes the mode for every nested run.
+
+- It passes, in one variable `LDENV_CONTEXT` (JSON: the mode and the absolute folders it loaded), what later runs need: the mode, and the folders (only for the `ENV_BASE_FOLDER` conflict check). No values, no key names.
+- An inner ldenv (or the library's `loadEnv`) with no explicit mode uses the context's mode, before `$MODE` and `-d`. This also makes `ldenv -n HARDHAT_NETWORK` and a `loadEnv()` in `hardhat.config.ts` agree on the mode.
+- An inner `-m` or slot naming a DIFFERENT mode is an error: `ldenv: mode staging conflicts with the outer ldenv's mode sepolia`. The same mode passed explicitly (`@@MODE` forwarded into a slot, everywhere in the surveyed repos) is fine. Unset `LDENV_CONTEXT` to start a new chain on purpose.
+
+### Documentation for the projects
+
+The templates (jolly-roger, and its parent template) get a short section on the mechanism: the root's `.env*` files are THE configuration; a package's own `.env*` files are only defaults (used when the package runs alone, or for keys the root does not set), so editing them is for changing defaults, not for configuring a deployment; per-mode values go in the root's `.env.<mode>`; and, for projects that prefer packages configuring themselves, the alternative layout with `ldrun` at the root and `ENV_BASE_FOLDER`. A draft is in [`monorepo-env.md`](monorepo-env.md), for the template owners to adopt.
 
 ## 6. Expansion (`${X}` inside `.env` files)
 
@@ -147,7 +160,7 @@ Order-independent expansion: `${X}` is the value the command will receive for X 
 - Operators: `$X`, `${X}`, `${X:-d}`, `${X-d}`, `${X:+a}`, `${X+a}`; `\$` for a literal dollar. Process values are never expanded (as today).
 - **Self-reference** refers to the lower-precedence value: `PATH_EXTRA=${PATH_EXTRA}:x` in `.env.local` appends to the value from `.env` (or from below: unset if nothing sets it lower). Any other cycle (`A=${B}`, `B=${A}`) is an error naming the keys.
 - The `ENV_EXTRA_FILES` "keys first" rule is no longer needed: localup's `URL=http://127.0.0.1:${PORT_RPC}` in `.env` sees `PORT_RPC` from `.localup/env` because it is the final value.
-- Measured: ldenv 0.7.0's `loadEnv` against a prototype of this expansion, on all 76 folders with a `.env` under `~/dev/github/wighawag`, in every mode each folder has files for: 958 values, 0 differ (the prototype does flag the expected differences on a made-up folder). This covers single runs; nested runs change as section 5 says.
+- Measured: ldenv 0.7.0's `loadEnv` against a prototype of this expansion, on all 76 folders with a `.env` under `~/dev/github/wighawag`, in every mode each folder has files for: 958 values, 0 differ (the prototype does flag the expected differences on a made-up folder). This covers single runs; nested runs keep today's rule (the outer wins), and the folder declarations of section 5 are listed in section 10.
 - The JavaScript library follows (or CLI and library disagree): it drops dotenv-expand for a JS version of the same expansion, checked against the Rust one by the differential tests, and keeps writing the loaded values into `process.env` (library users rely on it).
 
 ## 7. Parsing `.env` files
@@ -156,7 +169,7 @@ Keep dotenv's line syntax (`KEY=value`, `export KEY=value`, `KEY: value`, single
 
 ## 8. Watch mode
 
-- Watch exactly the candidate files (`.env`, `.env.local`, `.env.<mode>`, `.env.<mode>.local` in the folder and each folder up to the root folder, existing or not) plus the extra files, by path, instead of a recursive watch of the folder (today a `.env` anywhere below, even in `node_modules`, restarts the command). The watch set is recomputed at each reload (`ENV_ROOT_FOLDER` and `ENV_EXTRA_FILES` can change). Events are debounced (200 ms, as today).
+- Watch exactly the candidate files (`.env`, `.env.local`, `.env.<mode>`, `.env.<mode>.local` in the folder and in each declared override or base folder, recursively, existing or not) plus the extra files, by path, instead of a recursive watch of the folder (today a `.env` anywhere below, even in `node_modules`, restarts the command). The watch set is recomputed at each reload (the declarations and `ENV_EXTRA_FILES` can change). Events are debounced (200 ms, as today).
 - A reload stops the whole running sequence (today the old sequence goes on with its next command).
 - An error after an edit (missing variable, cycle) is printed, and ldenv waits for the next edit (today it exits).
 - Ctrl+C: ldenv makes the command's group the terminal's foreground group only when its own group is the foreground one (not when ldenv runs in the background). When the command dies of SIGINT or SIGQUIT and no reload is pending, ldenv takes the terminal back and dies of the same signal, so Ctrl+C still ends watch mode. On Linux the command also gets `PR_SET_PDEATHSIG`, so a SIGKILL of ldenv does not orphan it.
@@ -173,23 +186,29 @@ Keep dotenv's line syntax (`KEY=value`, `export KEY=value`, `KEY: value`, single
 
 ## 10. What the projects would have to change
 
-Mechanical rewrites, by a migration script, applied per repo when it bumps to 0.8 (they pin `^0.6.0`, or `^0.3.x` for catacombs and mirror, so nothing changes before). The script edits `package.json` scripts, zellij `.kdl` args and `.sh` files, and is safe to run twice:
+Mechanical rewrites, by a migration script, applied per repo when it bumps to 0.8 (they pin `^0.6.0`, or `^0.3.x` for catacombs and mirror, so nothing changes before). The script edits `package.json` scripts, zellij `.kdl` args, `.sh` files and `.env` files, lists every change, and is safe to run twice:
 
 - `@=NAME=value` to `NAME=value` before the command (43 places).
 - `@@X@:...` forms and `:NAME:` compositions to the braced form (9 places), and `-n @@...@:''@:` (catacombs, stratagems `indexer:index`) to a real default.
-- `~~ @@` at the end of a script to `@@`; a trailing `~~` before pnpm's extra arguments removed (section 1).
+- `~~ @@` at the end of a script to `@@`; trailing `~~` dropped (section 1).
+- `ENV_ROOT_FOLDER=..` to `ENV_OVERRIDE_FOLDER=..` (catacombs, stratagems), and `ENV_OVERRIDE_FOLDER=..` added to the packages that a root with `.env` files runs into (mirror, bleeps).
 
 Behaviour that changes without a script edit:
 
-- Nested runs follow the single-run precedence (section 5): catacombs' and stratagems' `ETH_NODE_URI_localhost` through the root becomes `contracts/.env`'s value (the one a direct run gives). The comparison run is to be extended to nested chains to list every such value before the switch.
-- `pnpm <script> --flag` no longer turns `--flag` into the mode.
-- Extra arguments after a multi-command sequence go to the last command instead of the first (no current caller passes any).
-- A pane or shell started by `ldenv ... zellij` and `cd`'d into an unrelated project keeps today's behaviour (the session's values are environment), by the ancestor rule of section 5.
+- catacombs and stratagems: a direct run in `contracts/` now gets the root's `ETH_NODE_URI_localhost` (`http://localhost:8545`, the value runs through the root already get). The comparison run is to be repeated on the migrated repos to list every value that changes.
+- `pnpm <script> --flag` no longer turns `--flag` into the mode; extra arguments after a multi-command sequence go to the last command (no current caller passes any).
+- A nested ldenv cannot switch to another mode (no surveyed script does).
 - ldenv's messages move to stderr; watch mode as in section 8; exit codes and signals as in section 9.
 
-Unchanged: the trailing `@@`, `-d`, `-m`, `-n`, `--git`, `-w`, `ENV_ROOT_FOLDER=..`, `ENV_EXTRA_FILES`, the environment winning, an empty variable failing in `@@X`, and every single-run value (section 6: 958 values, 0 differ).
+Unchanged: the trailing `@@`, `-d`, `-m`, `-n`, `--git`, `-w`, ldenv at the root, the outer ldenv winning in nested runs, `ENV_EXTRA_FILES`, the environment winning, an empty variable failing in `@@X`, and every single-run value without a folder declaration (section 6: 958 values, 0 differ).
 
 ## Changes after review
+
+Revision 5 (from the discussion with the human after revision 4; to be reviewed):
+
+- D5 replaced: no inference of where a value came from. `ENV_ROOT_FOLDER` becomes two explicit declarations, `ENV_OVERRIDE_FOLDER` (folder first: that folder decides; equal to what nesting does, so no tracking) and `ENV_BASE_FOLDER` (kind first: that folder fills in; used with `ldrun` at the root, the one conflict reported as an error). Chains followed. The mode is fixed by the first run of a chain (`LDENV_CONTEXT` holds only the mode and folders).
+- `ldrun`: the command line without files (section 1b). The existing projects keep ldenv at the root with `ENV_OVERRIDE_FOLDER`.
+- Documentation for the templates drafted (`monorepo-env.md`).
 
 Revision 4, after the second review ([`redesign-review-2.md`](redesign-review-2.md), briefed with the human's rule; verdict "OK with notes", D1 and D5 the right direction):
 
