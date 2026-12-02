@@ -2,7 +2,7 @@
 
 A second pass over the behaviour written down in [`cli-spec.md`](cli-spec.md), this time asking what a user would EXPECT, with breaking changes allowed. Each section says what ldenv does today, what is wrong with it, what I propose, and what it costs the projects that use ldenv.
 
-Revision 3. Revision 2 followed an independent review that treated any breakage of an existing script as a blocker; the human's rule is that breaking is fine when it makes ldenv better and existing usage can be migrated. Revision 3 restores the more intuitive choices for sequences (section 1) and nested runs (section 5) with their migration; see [Changes after review](#changes-after-review) at the end.
+Revision 4 (revision 3 plus the second review's notes). Revision 2 followed an independent review that treated any breakage of an existing script as a blocker; the human's rule is that breaking is fine when it makes ldenv better and existing usage can be migrated. Revision 3 restores the more intuitive choices for sequences (section 1) and nested runs (section 5) with their migration; see [Changes after review](#changes-after-review) at the end.
 
 ## How ldenv is used today
 
@@ -31,10 +31,10 @@ Behaviours existing scripts rely on (each must keep working, or be migrated by s
 - A nested ldenv sees what an outer ldenv loaded as process environment, so the OUTER values win: `mirror-etherplay-conquest-eth` runs `subgraph:deploy sepolia` at the root, whose `.env.sepolia` sets `SUBGRAPH_NAME` and `IPFS_URL` for the inner `subgraph` ldenv over `subgraph/.env` (section 5 keeps this result by a different rule). Root `.env` files exist in bleeps, catacombs, stratagems and mirror-etherplay-conquest-eth.
 - `~~` sequences passed THROUGH the slot: catacombs' `"_contracts:deploy": "pnpm run --filter ./contracts deploy $MODE ~~ pnpm run export -n $MODE ... ~~"` appends `localhost ~~ pnpm run export ... ~~` to `ldenv hardhat --network @@MODE deploy @@`, so the inner ldenv runs hardhat, then the export (stratagems does the same).
 - A closed one-command sequence receiving pnpm's extra arguments: `"init-db:local": "ldenv wrangler ... ~~"` (faucet and two server templates).
-- An empty variable making `@@X` fail: bleeps and mirror keep `SUBGRAPH_DEPLOY_KEY=` empty in `.env` ("set in .env.local"), so `--deploy-key=@@SUBGRAPH_DEPLOY_KEY` fails fast when it is not set.
+- An empty variable making `@@X` fail: bleeps keeps `SUBGRAPH_DEPLOY_KEY=` empty in `.env` ("set in .env.local"), so `--deploy-key=@@SUBGRAPH_DEPLOY_KEY` fails fast when it is not set.
 - A trailing `@@` with no mode and no default fails: `ldenv -n HARDHAT_NETWORK tsx @@` (about 15 repos) refuses to run without a network.
 
-None of these repos picks up 0.8 by itself: they depend on `ldenv@^0.6.0`, and a caret on 0.x does not cross minor versions.
+None of these repos picks up 0.8 by itself: they depend on `ldenv@^0.6.0` (catacombs `^0.3.11`, mirror `^0.3.16`), and a caret on 0.x does not cross minor versions.
 
 ## 1. Arguments: the mode slot, extra arguments and sequences
 
@@ -52,12 +52,12 @@ Problems:
 
 ### Proposal
 
-- **`~~` is a separator**, like `&&`: `ldenv a ~~ b` runs `a`, then `b` if `a` succeeded. Empty segments are ignored, so a trailing `~~` (the closing style of all 96 current uses) or `~~ ~~` changes nothing. A segment whose first word starts with `-` is an error (`ldenv: a command was expected after ~~, got --foo`), which catches a script still ending in `~~` that receives extra arguments.
+- **`~~` is a separator**, like `&&`: `ldenv a ~~ b` runs `a`, then `b` if `a` succeeded. Empty segments are ignored, so a trailing `~~` (the closing style of all 96 current uses) or `~~ ~~` changes nothing. A segment whose first word starts with `-` is an error (`ldenv: a command was expected after ~~, got --foo`).
 - **Extra arguments continue the last command.** pnpm appends them at the end, where they read as more arguments of the last command, and that is where they go (fixes 1d and 1e).
-- **The slot.** A lone `@@` marks where the caller's arguments are inserted. Its first caller argument is the mode, except: `--` is consumed and gives no mode; an empty argument is consumed and gives no mode; an argument starting with `-` gives no mode and stays an argument (fixes 1b). The caller's other arguments are inserted where the slot stands, `~~` included (catacombs' `contracts:deploy` passes `localhost ~~ pnpm run export ... ~~` through it and keeps working). One slot per run.
-- **No mode after the slot** falls back to the usual resolution (`-m`, `MODE`, `--git`, `-d`); if that gives nothing either, it is an error (the guard of `ldenv -n HARDHAT_NETWORK tsx @@`), now with `MODE` counting (fixes 1c).
+- **The slot.** A lone `@@` is the last word of a script; pnpm appends the caller's arguments after it, so in ldenv's argv they simply follow it, and nothing moves. The argument right after the slot is the mode, except: `--` or an empty argument is consumed and gives no mode; `~~` or an argument starting with `-` gives no mode and stays where it is (fixes 1b). Everything after stays in place, `~~` included, so catacombs' `contracts:deploy`, which receives `@@ localhost ~~ pnpm run export ... ~~`, keeps working. One slot per run. A slot that forms a segment on its own (`... ~~ @@`) is an error (`ldenv: put @@ at the end of the last command, not after ~~`): it is the unmigrated closing style, and under the new grammar the caller's extra arguments would form a command there.
+- **No mode after the slot** falls back to the usual resolution (`-m`, `MODE`, `--git`, `-d`); if that gives nothing either, it is an error (the guard of `ldenv -n HARDHAT_NETWORK tsx @@`), now with the mode variable (`MODE`, or the `-n` name) counting (fixes 1c).
 - `-P` (`--no-parse`) disables `@@NAME` substitution only; the slot still works.
-- Migration: `~~ @@` at the end of a script becomes `@@` (otherwise the caller's extra arguments would form a new command after the closing `~~`; the mode alone is fine either way), and a script ending in `~~` that receives extra arguments drops that `~~`. Both rewrites are done by the migration script; the error above catches anything it misses.
+- Migration: `~~ @@` at the end of a script becomes `@@`, and every trailing `~~` is dropped (exact, since empty segments are ignored). Plain sh scripts that feed ldenv (catacombs' and stratagems' `_contracts:*`, ending in `~~`) work either way and are left alone. The two errors above catch whatever the migration misses, whatever the caller passes.
 
 ## 2. Mode resolution
 
@@ -67,7 +67,7 @@ Proposal:
 
 - Keep the order. Document `-m` as "the mode unless the caller gives one" and `-d` as "the mode unless the caller or the environment gives one" (no behaviour change).
 - Remove `MODE_ENV` (no use): the CLI keeps `-n`; the library keeps its `useModeEnv` option (name or list of names), only the `MODE_ENV` lookup inside it goes away.
-- `${MODE}` in a `.env` file sees the resolved mode (Q26), and the resolved mode beats a `MODE=` line in a file (as today).
+- `${MODE}` in a `.env` file sees the resolved mode (Q26; a library change too, see section 6), and the resolved mode beats a `MODE=` line in a file (as today).
 - Mode `local` still loads only `.env` and `.env.local`.
 
 ## 3. Variable substitution in arguments (`@@NAME`)
@@ -86,7 +86,7 @@ Problems: `@:` means "end of the name" or "start of a default" depending on how 
   - `@@{NAME:-default}` (unset or empty: default), `@@{NAME-default}` (unset: default; `@@{NAME-}` therefore means "NAME, or empty if unset, never an error");
   - fallbacks `@@{A,B}` (the first non-empty), with a default after them: `@@{A,B:-x}`;
   - names built from other values: `@@{ETH_NODE_URI_@@MODE,ETH_NODE_URI}`. A built name may contain any character the value has (modes like `celo-sepolia-testnet`).
-  - Grammar: the name list ends at the first operator (`:-`, `-` after the first name character, ...) or `}`; the default runs to the matching `}` (nested `@@{...}` counted), may contain `,`; a literal `}` in a default is not supported (use a variable). A `@@` not followed by a name character or `{` is an error, except the lone slot.
+  - Grammar: a template is parsed on its SOURCE text, before any `@@` inside it is substituted (so `@@{ETH_NODE_URI_@@MODE}` with mode `celo-sepolia-testnet` looks up `ETH_NODE_URI_celo-sepolia-testnet`, the `-` of the value is not an operator). The name list ends at the first operator (`:-`, `-` after the first name character, ...) or `}`; the default runs to the matching `}` (nested `@@{...}` counted), may contain `,`; a literal `}` in a default is not supported (use a variable). A `@@` not followed by a name character or `{` is an error, except the lone slot.
 - **Unset or empty is still an error** for `@@NAME` and `@@{A,B}` (the fail-fast that bleeps and mirror rely on); a default, or `@@{NAME-}`, opts out.
 - **No argument is dropped**: an empty result is an empty argument. Changes catacombs' and stratagems' `indexer:index`, which today drop `-n`'s empty value and now pass `-n ''` (they should use a default instead; the migration does it).
 - A literal `@@` in an argument (for a nested ldenv in an `sh -c` string): `-P`, as today.
@@ -100,8 +100,8 @@ Proposal, the `env(1)` form before the command: `ldenv HARDHAT_FORK=@@MODE tsx @
 
 - `NAME=value` arguments may come after ldenv's options and before the command; `--` ends options and assignments (for a command whose name contains `=`).
 - Evaluated after the mode is resolved and the files are loaded (the value may use `@@MODE` from the slot), left to right (a later assignment may use an earlier one), with `@@` substitution unless `-P`.
-- They set the variable for every command of the run and are visible to `@@NAME` in the arguments, not to `${X}` in the `.env` files.
-- They cannot set the mode variable, `ENV_ROOT_FOLDER` or `ENV_EXTRA_FILES` (error: those are read before).
+- They set the variable for every command of the run, beating the files AND the process environment (as with `env(1)`), and are visible to `@@NAME` in the arguments, not to `${X}` in the `.env` files. For a nested ldenv they are ordinary environment (never listed in `LDENV_FILE_KEYS`).
+- They cannot set the mode variable, `ENV_ROOT_FOLDER`, `ENV_EXTRA_FILES` or the `LDENV_*` variables (error: those are read before, or are ldenv's own).
 - `@=` goes away: all 43 uses are in the first command and only feed the child, so moving them to the front is exact (migration script).
 
 ## 5. Files and precedence
@@ -117,15 +117,20 @@ Problem: the same files give opposite results depending on how the command is re
 **A nested run gives the same result as a single run.** The outer ldenv's folders count as parent folders of the inner one:
 
 - The order stays: [`defaultEnvFile` (library only)], `.env`, the `ENV_EXTRA_FILES` files, `.env.local`, `.env.<mode>`, `.env.<mode>.local`, then what YOU set in the environment (wins even when empty). Within one kind, a nearer folder beats a farther one.
-- The outer ldenv passes on the folders it read (`LDENV_FOLDERS`, absolute paths, farthest first) and the keys it set from files with a fingerprint of each value (`LDENV_FILE_KEYS`). The inner ldenv looks up its file names in the outer folders (as farther folders than its own, the same folder counted once), re-reads them with its own mode, and ignores the process value of a key the outer one set from files, unless that value changed in between (the fingerprint differs: someone set it on purpose, `FOO=x pnpm ...`, and it wins as any environment value does). Through three levels and more, each level passes the union of folders on.
+- The outer ldenv passes on, in one variable `LDENV_CONTEXT` (JSON): the folders it read (absolute, farthest first), its resolved mode, and the keys it set from files with a fingerprint of each value (the first 16 hex digits of the SHA-256 of the value, the same in the CLI and the library).
+- The inner ldenv (or the library) uses it when two conditions hold: every outer folder is its own folder or an ancestor of it (all surveyed chains go from a root into a sub-package; a pane `cd`'d into another project does not inherit the first project's files), and its resolved mode is the outer's mode. Then it looks up its file names in the outer folders too (farther than its own, a folder counted once), re-reads them, and ignores the process value of a key the outer set from files unless the value changed in between (the fingerprint differs: someone set it on purpose, `FOO=x pnpm ...`, and it wins as any environment value does). Since its folders include the outer's and the mode is the same, every outer key is re-derived. Otherwise (another mode, an unrelated folder, no `LDENV_CONTEXT`), the outer values are ordinary environment and win, as today.
+- `ENV_EXTRA_FILES` and `ENV_ROOT_FOLDER` are never in the fingerprint list: they are control keys, passed on as absolute paths and read as process environment (the inner then loads the same extra files; extra files declared by the inner's own `.env` are ignored when the environment declares them, as today).
+- Each level emits its own `LDENV_CONTEXT` (its folders, which include the outer's, its mode, the fingerprints of ITS final file values), so three levels and more work the same way.
+- Limits, documented: a value set on purpose to exactly the file's value (including `export X=` over a file's `X=`) is indistinguishable from the inherited one and the files decide (unset `LDENV_CONTEXT` to opt out); a tool that strips `LDENV_CONTEXT` but passes the values (`env -i`, sudo, strict-env task runners) falls back to "outer wins". On Windows, names and paths compare case-insensitively.
+- Considered and not chosen: passing each value with its file kind and layering it at a farther rank, without re-reading. Simpler (no folders, no re-reading), but `${X}` in an outer file would not see an inner override, so a nested run would still differ from a single run.
 - mirror-etherplay-conquest-eth keeps its behaviour: `subgraph:deploy sepolia` at the root loads the root `.env.sepolia`, a mode file, which beats `subgraph/.env`, a base file, wherever each lives: `SUBGRAPH_NAME=conquest-sepolia`.
 - catacombs and stratagems change, to the value a direct run in `contracts/` already gives (`http://127.0.0.1:8545` instead of `http://localhost:8545` through the root).
-- The library (`loadEnv` inside a command ldenv runs, e.g. a `hardhat.config.ts`) follows the same two variables, so it agrees with the ldenv that started it.
+- The library (`loadEnv` inside a command ldenv runs, e.g. a `hardhat.config.ts`) follows `LDENV_CONTEXT` the same way. Under `ldenv -n HARDHAT_NETWORK ...` the library resolves no mode (it reads `MODE`), which differs from the CLI's, so it sees the CLI's values as environment, exactly as today.
 - Watch mode in an inner ldenv watches the inherited folders too.
 
 Also:
 
-- `ENV_ROOT_FOLDER` compares whole path components (Q19) and is passed to the command as an ABSOLUTE path (like `ENV_EXTRA_FILES`), so a relative `..` does not change meaning for a child running elsewhere.
+- `ENV_ROOT_FOLDER` compares whole path components (Q19) and is passed to the command as an ABSOLUTE path (like `ENV_EXTRA_FILES`), so a relative `..` does not change meaning for a child running elsewhere. (A nested ldenv with a matching context gets its folders from `LDENV_CONTEXT` anyway.)
 - Remove `.root.env` (no use, read untrimmed).
 - Keep `ENV_EXTRA_FILES` as designed for localup.
 
@@ -154,6 +159,7 @@ Keep dotenv's line syntax (`KEY=value`, `export KEY=value`, `KEY: value`, single
 - Watch exactly the candidate files (`.env`, `.env.local`, `.env.<mode>`, `.env.<mode>.local` in the folder and each folder up to the root folder, existing or not) plus the extra files, by path, instead of a recursive watch of the folder (today a `.env` anywhere below, even in `node_modules`, restarts the command). The watch set is recomputed at each reload (`ENV_ROOT_FOLDER` and `ENV_EXTRA_FILES` can change). Events are debounced (200 ms, as today).
 - A reload stops the whole running sequence (today the old sequence goes on with its next command).
 - An error after an edit (missing variable, cycle) is printed, and ldenv waits for the next edit (today it exits).
+- Ctrl+C: ldenv makes the command's group the terminal's foreground group only when its own group is the foreground one (not when ldenv runs in the background). When the command dies of SIGINT or SIGQUIT and no reload is pending, ldenv takes the terminal back and dies of the same signal, so Ctrl+C still ends watch mode. On Linux the command also gets `PR_SET_PDEATHSIG`, so a SIGKILL of ldenv does not orphan it.
 - Stopping the command reaches its whole process tree (today only the direct child: `pnpm` stops, the `vite` under it can survive, as jolly-roger's e2e script notes). On Unix the command runs in its own process group, which ldenv makes the terminal's foreground group when it has one (so the command still reads the terminal and gets Ctrl+C directly); ldenv signals the group: SIGTERM, then SIGKILL after 5 s. On Windows, a job object.
 - SIGINT, SIGTERM, SIGHUP, SIGQUIT sent to ldenv stop the command and ldenv (today SIGHUP orphans it).
 
@@ -167,7 +173,7 @@ Keep dotenv's line syntax (`KEY=value`, `export KEY=value`, `KEY: value`, single
 
 ## 10. What the projects would have to change
 
-Mechanical rewrites, by a migration script, applied per repo when it bumps to 0.8 (they pin `^0.6.0`, so nothing changes before):
+Mechanical rewrites, by a migration script, applied per repo when it bumps to 0.8 (they pin `^0.6.0`, or `^0.3.x` for catacombs and mirror, so nothing changes before). The script edits `package.json` scripts, zellij `.kdl` args and `.sh` files, and is safe to run twice:
 
 - `@=NAME=value` to `NAME=value` before the command (43 places).
 - `@@X@:...` forms and `:NAME:` compositions to the braced form (9 places), and `-n @@...@:''@:` (catacombs, stratagems `indexer:index`) to a real default.
@@ -177,11 +183,19 @@ Behaviour that changes without a script edit:
 
 - Nested runs follow the single-run precedence (section 5): catacombs' and stratagems' `ETH_NODE_URI_localhost` through the root becomes `contracts/.env`'s value (the one a direct run gives). The comparison run is to be extended to nested chains to list every such value before the switch.
 - `pnpm <script> --flag` no longer turns `--flag` into the mode.
+- Extra arguments after a multi-command sequence go to the last command instead of the first (no current caller passes any).
+- A pane or shell started by `ldenv ... zellij` and `cd`'d into an unrelated project keeps today's behaviour (the session's values are environment), by the ancestor rule of section 5.
 - ldenv's messages move to stderr; watch mode as in section 8; exit codes and signals as in section 9.
 
 Unchanged: the trailing `@@`, `-d`, `-m`, `-n`, `--git`, `-w`, `ENV_ROOT_FOLDER=..`, `ENV_EXTRA_FILES`, the environment winning, an empty variable failing in `@@X`, and every single-run value (section 6: 958 values, 0 differ).
 
 ## Changes after review
+
+Revision 4, after the second review ([`redesign-review-2.md`](redesign-review-2.md), briefed with the human's rule; verdict "OK with notes", D1 and D5 the right direction):
+
+- D1: the slot described as what ldenv sees (the caller's arguments follow it, nothing moves); `~~` after the slot gives no mode; `... ~~ @@` is an error; the migration drops every trailing `~~`.
+- D5: one `LDENV_CONTEXT` variable (folders, mode, fingerprints, JSON); used only when the outer folders are the inner's folder or its ancestors AND the modes match, otherwise "outer wins" as today (fixes the library under `-n`, and sessions `cd`'d elsewhere); control keys excluded; each level re-emits its context; limits documented; the simpler "layer values by kind" alternative recorded.
+- D3: templates parsed before inner substitution. D4: assignments beat the environment and are never fingerprinted; `LDENV_*` reserved. D8: Ctrl+C and background runs specified, `PR_SET_PDEATHSIG`. Section 10 completed; version pins corrected.
 
 Revision 3 (the human: breaking is fine if it improves ldenv and usage can be migrated):
 
