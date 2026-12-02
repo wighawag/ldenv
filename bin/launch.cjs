@@ -1,6 +1,6 @@
 'use strict';
 // The `ldenv` and `ldrun` commands of the npm package: find the native binary that
-// npm installed for this platform (an optional dependency such as `ldenv-linux-x64`)
+// npm installed for this platform (an optional dependency such as `@ldenv/linux-x64`)
 // and run it.
 //
 // On Linux and macOS the binary REPLACES this Node process (`process.execve`,

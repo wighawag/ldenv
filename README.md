@@ -18,7 +18,21 @@ The full specification is [spec/ldenv.md](spec/ldenv.md).
 pnpm add -D ldenv      # the ldenv and ldrun commands, and the loadEnv library
 ```
 
-npm installs the binary for your platform (an optional dependency such as `ldenv-linux-x64`); the `ldenv` command finds it and replaces itself with it. The Linux binaries are static (musl): they also run on Alpine and in minimal containers. Binaries are also on the [GitHub releases](https://github.com/wighawag/ldenv/releases), and `cargo install ldenv` builds them.
+npm installs the binary for your platform (an optional dependency such as `@ldenv/linux-x64`); the `ldenv` command finds it and replaces itself with it. The Linux binaries are static (musl): they also run on Alpine and in minimal containers.
+
+Without npm, as a standalone tool (`ldenv` and `ldrun` only, no library):
+
+```bash
+# Linux, macOS
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/wighawag/ldenv/releases/latest/download/ldenv-installer.sh | sh
+```
+
+```powershell
+# Windows
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/wighawag/ldenv/releases/latest/download/ldenv-installer.ps1 | iex"
+```
+
+The installers put the binaries in `$XDG_BIN_HOME`, or `$XDG_DATA_HOME/../bin`, or `~/.local/bin` (on Windows: `%USERPROFILE%\.local\bin`), and add that folder to your PATH if needed. For a specific version, replace `latest/download` with `download/v<version>`. The archives are also on the [GitHub releases](https://github.com/wighawag/ldenv/releases), and `cargo install ldenv` builds the binaries from source.
 
 ## Files and modes
 
@@ -154,4 +168,4 @@ pnpm test:npm                    # the npm packaging, end to end (Linux x64)
 
 ## Release
 
-Maintainers: a tag `v<version>` (the same version in `crates/ldenv/Cargo.toml` and `package.json`) makes `.github/workflows/release.yml` (cargo-dist) build the binaries for every platform, create the GitHub release, and publish the npm packages (`.github/workflows/publish-npm.yml`, npm trusted publishing, no token). Before the first release, `scripts/npm-bootstrap.sh` creates the per-platform package names on npm so that a trusted publisher can be registered for each. Publishing the crate (`cargo publish -p ldenv`) is a separate manual step.
+Maintainers: a tag `v<version>` (the same version in `crates/ldenv/Cargo.toml` and `package.json`) makes `.github/workflows/release.yml` (cargo-dist) build the binaries for every platform, create the GitHub release (archives, checksums, and the `ldenv-installer.sh` / `ldenv-installer.ps1` installers), and publish the npm packages (`.github/workflows/publish-npm.yml`, npm trusted publishing, no token). Before the first release, `scripts/npm-bootstrap.sh` creates the per-platform package names on npm (`@ldenv/linux-x64`, ..., in the `@ldenv` npm org, public) so that a trusted publisher can be registered for each. Publishing the crate (`cargo publish -p ldenv`) is a separate manual step.

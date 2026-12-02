@@ -7,11 +7,18 @@ members = ["cargo:."]
 cargo-dist-version = "0.34.0"
 # CI backends to support
 ci = "github"
-# No dist installer: the npm packages (one per platform plus `ldenv`, whose
-# `ldenv` and `ldrun` commands run the native binaries in place of Node) are
-# assembled from the release archives by scripts/npm-packages.mjs in the
-# publish job
-installers = []
+# Standalone installers attached to the GitHub release, to install ldenv and
+# ldrun without npm: `ldenv-installer.sh` (curl | sh) and
+# `ldenv-installer.ps1` (irm | iex). No dist npm installer: the npm packages
+# (one per platform, `@ldenv/<os>-<cpu>`, plus `ldenv`, whose `ldenv` and
+# `ldrun` commands run the native binaries in place of Node) are assembled from
+# the release archives by scripts/npm-packages.mjs in the publish job
+installers = ["shell", "powershell"]
+# Where the installers put the binaries: the first that applies (not
+# CARGO_HOME: ldenv is a general tool, not a Rust one)
+install-path = ["$XDG_BIN_HOME/", "$XDG_DATA_HOME/../bin", "~/.local/bin"]
+# No self-updater: rerun the installer to update
+install-updater = false
 # Target platforms to build apps for (Rust target-triple syntax)
 targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-musl", "x86_64-apple-darwin", "x86_64-unknown-linux-musl", "x86_64-pc-windows-msvc"]
 # Where to host releases

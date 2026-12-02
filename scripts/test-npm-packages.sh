@@ -37,7 +37,10 @@ for dir in "$work/out"/*; do (cd "$dir" && npm pack --silent --pack-destination 
 mkdir "$work/project"
 cd "$work/project"
 npm init -y >/dev/null
+# npm pack names the tarball of the scoped @ldenv/linux-x64 `ldenv-linux-x64-<version>.tgz`
 npm install --silent --no-audit --no-fund "$work/ldenv-linux-x64-$version.tgz" "$work/ldenv-$version.tgz"
+[ -x node_modules/@ldenv/linux-x64/bin/ldenv ] || { echo "@ldenv/linux-x64 is not installed" >&2; exit 1; }
+[ "$(node -p 'require("ldenv/package.json").optionalDependencies["@ldenv/linux-x64"]')" = "$version" ] || { echo "ldenv does not depend on @ldenv/linux-x64@$version" >&2; exit 1; }
 
 [ "$(./node_modules/.bin/ldenv --version)" = "ldenv $version" ] || { echo "unexpected ldenv --version" >&2; exit 1; }
 [ "$(./node_modules/.bin/ldrun --version)" = "ldrun $version" ] || { echo "unexpected ldrun --version" >&2; exit 1; }

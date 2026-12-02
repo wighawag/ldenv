@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # ONE-TIME, run by a maintainer: create the per-platform npm packages
-# (`ldenv-linux-x64`, ...) as empty 0.0.0 placeholders, so that a trusted
+# (`@ldenv/linux-x64`, ...) as empty 0.0.0 placeholders, so that a trusted
 # publisher (OIDC) can be registered for each of them on npmjs.com before the
-# first release. Needs `npm login` with publish rights. Already existing
-# packages are skipped. Nothing else is published.
+# first release. Needs `npm login` as a member of the `@ldenv` npm org with
+# publish rights. Scoped packages are private by default: they are published
+# with `--access public`. Already existing packages are skipped. Nothing else
+# is published.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -15,8 +17,9 @@ for name in $(node -p "require('$root/npm/platforms.json').filter(p => p.npm !==
     echo "$name exists, skipping"
     continue
   fi
-  mkdir -p "$work/$name"
-  cat >"$work/$name/package.json" <<JSON
+  dir="$work/${name//\//-}"
+  mkdir -p "$dir"
+  cat >"$dir/package.json" <<JSON
 {
   "name": "$name",
   "version": "0.0.0",
@@ -25,8 +28,8 @@ for name in $(node -p "require('$root/npm/platforms.json').filter(p => p.npm !==
   "repository": {"type": "git", "url": "git+https://github.com/wighawag/ldenv.git"}
 }
 JSON
-  echo "# $name" >"$work/$name/README.md"
-  npm publish --access public "$work/$name"
+  echo "# $name" >"$dir/README.md"
+  npm publish --access public "$dir"
 done
 
 echo

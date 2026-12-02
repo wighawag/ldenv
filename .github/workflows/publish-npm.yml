@@ -2,7 +2,7 @@
 # `publish-jobs = ["./publish-npm"]`) once the GitHub release exists.
 #
 # Packages (assembled by scripts/npm-packages.mjs from the release archives):
-#   - one per platform (`ldenv-linux-x64`, ...), holding the native binaries;
+#   - one per platform (`@ldenv/linux-x64`, ...), holding the native binaries;
 #   - `ldenv`, the JavaScript library plus the `ldenv` and `ldrun` commands, which
 #     find the binary and replace themselves with it (no Node process stays around).
 # Platform packages are published first, so `ldenv` never points at a

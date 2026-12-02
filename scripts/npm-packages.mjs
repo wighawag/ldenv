@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Assemble the npm packages from cargo-dist's release archives:
 //
-//   - one package per platform (`ldenv-linux-x64`, ...): the native `ldenv` and
+//   - one package per platform (`@ldenv/linux-x64`, ...): the native `ldenv` and
 //     `ldrun` binaries, with `os`/`cpu` (and `libc`) so npm installs only the right one;
 //   - the `ldenv` package: the JavaScript library (dist/) and the `ldenv` / `ldrun`
 //     commands (bin/), small launchers that find the platform binary and replace
@@ -12,7 +12,9 @@
 //        [--targets x86_64-unknown-linux-gnu,...]  (default: every target found)
 //        [--require-all]  (fail unless every platform of npm/platforms.json is there)
 //
-// The library must be built first (pnpm build). Prints the package directories in
+// The library must be built first (pnpm build). Each package goes in its own
+// directory of --out, named after the package without the scope `@` and `/`
+// (`@ldenv/linux-x64` -> `ldenv-linux-x64`, `ldenv` -> `ldenv`). Prints the package directories in
 // publish order (platform packages first), one per line. Publishing is the caller's
 // job (.github/workflows/publish-npm.yml).
 
@@ -94,6 +96,10 @@ function extract(archive, into) {
 	}
 }
 
+function dirName(pkg) {
+	return pkg.replace(/^@/, '').replace('/', '-');
+}
+
 rmSync(out, {recursive: true, force: true});
 mkdirSync(out, {recursive: true});
 
@@ -113,7 +119,7 @@ for (const p of platforms) {
 	const scratch = mkdtempSync(join(tmpdir(), 'ldenv-npm-'));
 	try {
 		extract(archive, scratch);
-		const dir = join(out, p.package);
+		const dir = join(out, dirName(p.package));
 		mkdirSync(join(dir, 'bin'), {recursive: true});
 		for (const name of ['ldenv', 'ldrun']) {
 			const file = `${name}${p.exe}`;
