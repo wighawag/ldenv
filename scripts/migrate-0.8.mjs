@@ -5,10 +5,16 @@
 //     `@=NAME=value` moved before the command as `NAME=value`; the `@:` and `:NAME:`
 //     forms of `@@` rewritten to `@@{...}`; `~~ @@` at the end to `@@`; a trailing
 //     `~~` dropped;
-//   - in .env files: ENV_ROOT_FOLDER renamed LDENV_OVERRIDE_FOLDER;
-//   - when the root has .env files: LDENV_OVERRIDE_FOLDER=.. declared in each package
-//     whose scripts run ldenv (creating its .env if needed), and the zellij session
-//     launchers (`ldenv ... zellij`) switched to ldrun.
+//   - in .env files: ENV_ROOT_FOLDER renamed LDENV_BASE_FOLDER, ENV_EXTRA_FILES renamed
+//     LDENV_EXTRA_FILES;
+//   - the layout of spec/monorepo-env.md: the root only forwards, packages load their
+//     environment:
+//       - root scripts and zellij panes: ldenv becomes ldrun (kept, and listed, when the
+//         root command itself uses an @@ variable other than the mode);
+//       - when the root has .env files: LDENV_BASE_FOLDER=.. declared in each package
+//         that runs ldenv or that a root ldenv script reached (creating its .env), and
+//         the package scripts that got root values only through a root ldenv are
+//         wrapped with ldenv (each one listed).
 //
 // usage: node scripts/migrate-0.8.mjs <project folder> [--dry-run] [--compare]
 //
@@ -32,8 +38,9 @@ const changes = [];
 const notes = [];
 
 // how a package relates to the root (see spec/monorepo-env.md)
-const DECLARATION = 'LDENV_OVERRIDE_FOLDER';
-const DECLARATION_COMMENT = "# the root folder's files decide; this package's files are defaults (ldenv 0.8)";
+const DECLARATION = 'LDENV_BASE_FOLDER';
+const DECLARATION_COMMENT =
+	"# the root's .env files fill in what this package does not set (ldenv 0.8, see the README)";
 
 const SKIP = new Set([
 	'node_modules',
@@ -214,7 +221,17 @@ function tokenize(s) {
 const SEPARATORS = new Set(['&&', '||', ';', '|', '&']);
 const VALUE_OPTIONS = new Set(['-m', '-d', '-n', '--mode', '--default-mode', '--mode-var']);
 
-function rewriteCommandLine(line, {launcherToLdrun}) {
+/** `@@NAME` references other than the mode in an ldenv invocation (they need the files). */
+function usesVariables(words, modeVar) {
+	for (const t of words) {
+		for (const m of t.word.matchAll(/@@\{?([A-Za-z_][A-Za-z0-9_]*)/g)) {
+			if (m[1] !== modeVar) return m[1];
+		}
+	}
+	return undefined;
+}
+
+function rewriteCommandLine(line, {toLdrun, label}) {
 	const tokens = tokenize(line);
 	const words = tokens.filter((t) => t.word !== undefined);
 	let changed = false;
@@ -262,11 +279,17 @@ function rewriteCommandLine(line, {launcherToLdrun}) {
 			if (target) target.word = defs.join(' ') + ' ' + target.word;
 			changed = true;
 		}
-		// session launchers
-		const cmd = inv.slice(o).find((t) => t.word !== '');
-		if (launcherToLdrun && cmd && /(^|\s)zellij$/.test(cmd.word)) {
-			words[w].word = words[w].word.replace(/ldenv$/, 'ldrun');
-			changed = true;
+		// the root only forwards: ldrun
+		if (toLdrun) {
+			const nIndex = inv.slice(0, o).findIndex((t) => t.word === '-n' || t.word === '--mode-var');
+			const modeVar = nIndex >= 0 ? inv[nIndex + 1]?.word : 'MODE';
+			const used = usesVariables(inv.slice(o), modeVar);
+			if (used) {
+				keptLdenv.push({label, used});
+			} else {
+				words[w].word = words[w].word.replace(/ldenv$/, 'ldrun');
+				changed = true;
+			}
 		}
 		w = end;
 	}
@@ -291,6 +314,10 @@ const rootHasEnv = fs
 	.readdirSync(project)
 	.some((f) => /^\.env(\..*)?$/.test(f) && !f.endsWith('.example'));
 const packagesRunningLdenv = new Set();
+/** root scripts that ran ldenv before the migration (name -> script) */
+const rootLdenvScripts = new Map();
+/** root scripts that keep ldenv because their own arguments use root variables */
+const keptLdenv = [];
 
 for (const file of files) {
 	const base = path.basename(file);
@@ -303,11 +330,13 @@ for (const file of files) {
 			continue;
 		}
 		let next = text;
+		const atRoot = path.dirname(file) === project;
 		for (const [name, script] of Object.entries(json.scripts ?? {})) {
 			if (typeof script !== 'string' || !script.includes('ldenv')) continue;
-			if (path.dirname(file) !== project) packagesRunningLdenv.add(path.dirname(file));
-			const isLauncher = /ldenv[^&|;]*\szellij\b/.test(script);
-			const r = rewriteCommandLine(script, {launcherToLdrun: rootHasEnv && isLauncher});
+			if (!atRoot) packagesRunningLdenv.add(path.dirname(file));
+			if (atRoot) rootLdenvScripts.set(name, script);
+			const label = `${path.relative(project, file)} "${name}"`;
+			const r = rewriteCommandLine(script, {toLdrun: atRoot, label});
 			if (r !== script) {
 				next = next.replace(JSON.stringify(script), JSON.stringify(r));
 				changes.push(`${path.relative(project, file)} "${name}": ${script}\n    -> ${r}`);
@@ -317,13 +346,15 @@ for (const file of files) {
 	} else if (base.endsWith('.kdl') || base.endsWith('.sh')) {
 		const text = fs.readFileSync(file, 'utf8');
 		if (!text.includes('ldenv')) continue;
+		const kdl = base.endsWith('.kdl');
 		const next = text
 			.split('\n')
-			.map((l) =>
-				l.includes('ldenv') && !l.trim().startsWith('#')
-					? rewriteCommandLine(l, {launcherToLdrun: rootHasEnv && /\szellij\b/.test(l)})
-					: l,
-			)
+			.map((l) => {
+				if (!l.includes('ldenv') || l.trim().startsWith('#')) return l;
+				// zellij panes run at the root: they forward
+				if (kdl) return l.replace(/command="ldenv"/g, 'command="ldrun"');
+				return rewriteCommandLine(l, {toLdrun: false, label: path.relative(project, file)});
+			})
 			.join('\n');
 		if (next !== text) write(file, next, 'ldenv commands rewritten');
 	} else if (/^\.env(\..*)?$/.test(base)) {
@@ -340,6 +371,133 @@ for (const file of files) {
 			why.push(`ENV_ROOT_FOLDER -> ${DECLARATION}`);
 		}
 		if (next !== text) write(file, next, why.join(', '));
+	}
+}
+
+// ------------------------------------------------------------------ package scripts the root ldenv used to feed
+const NO_ENV = new Set([
+	'ldenv',
+	'ldrun',
+	'pnpm',
+	'npm',
+	'yarn',
+	'npx',
+	'echo',
+	'rm',
+	'cd',
+	'mkdir',
+	'cp',
+	'mv',
+	'wait-on',
+	'true',
+	'false',
+	'git',
+	'sleep',
+	'cross-var',
+	'expand-vars',
+	'run-p',
+	'run-s',
+	'set-defaults',
+	'prettier',
+]);
+const reached = new Map(); // package dir -> Set of script names
+
+function scriptCalls(script) {
+	const calls = [];
+	for (const m of script.matchAll(/pnpm\s+(?:run\s+)?--filter\s+(\S+)\s+(?:run\s+)?([\w:.+-]+)/g))
+		calls.push({filter: m[1], name: m[2]});
+	for (const m of script.matchAll(/pnpm\s+--filter\s+(\S+)\s+run\s+([\w:.+-]+)/g))
+		calls.push({filter: m[1], name: m[2]});
+	return calls;
+}
+
+function localCalls(script) {
+	const names = [];
+	for (const m of script.matchAll(/(?:^|[\s;&|(])pnpm\s+(?:run\s+)?([\w:.+-]+)/g)) {
+		if (!['--filter', 'install', 'i', 'add', 'exec', 'dlx', '-r', 'wait-on'].includes(m[1]))
+			names.push(m[1]);
+	}
+	return names;
+}
+
+function readScripts(dir) {
+	try {
+		return JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).scripts ?? {};
+	} catch {
+		return {};
+	}
+}
+
+function reach(dir, name, seen = new Set()) {
+	const key = `${dir}:${name}`;
+	if (seen.has(key)) return;
+	seen.add(key);
+	const script = readScripts(dir)[name];
+	if (typeof script !== 'string') return;
+	if (dir !== project) {
+		if (!reached.has(dir)) reached.set(dir, new Set());
+		reached.get(dir).add(name);
+	}
+	for (const n of localCalls(script)) reach(dir, n, seen);
+	for (const c of scriptCalls(script)) {
+		if (/[*?]/.test(c.filter)) {
+			notes.push(
+				`${name}: --filter ${c.filter} (a pattern): the packages it selects are not checked`,
+			);
+			continue;
+		}
+		const target = path.resolve(dir, c.filter.replace(/^['"]|['"]$/g, ''));
+		if (fs.existsSync(path.join(target, 'package.json'))) reach(target, c.name, seen);
+	}
+}
+
+if (rootHasEnv) {
+	for (const name of rootLdenvScripts.keys()) reach(project, name);
+	for (const [dir, names] of reached) {
+		const file = path.join(dir, 'package.json');
+		const text = fs.readFileSync(file, 'utf8');
+		const scripts = JSON.parse(text).scripts ?? {};
+		let next = text;
+		for (const name of names) {
+			const script = scripts[name];
+			if (typeof script !== 'string' || script.includes('ldenv')) continue;
+			const wrapped = script
+				.split(/(\s*(?:&&|\|\||;)\s*)/)
+				.map((seg, i) => {
+					if (i % 2 === 1) return seg;
+					const m = /^((?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*)(\S+)(.*)$/s.exec(seg);
+					if (!m || NO_ENV.has(m[2]) || /\bpnpm\b/.test(seg)) return seg;
+					return `${m[1]}ldenv ${m[2]}${m[3]}`;
+				})
+				.join('');
+			if (wrapped !== script) {
+				next = next.replace(JSON.stringify(script), JSON.stringify(wrapped));
+				changes.push(
+					`${path.relative(project, file)} "${name}" (got root values through the root ldenv): ${script}\n    -> ${wrapped}`,
+				);
+			}
+			packagesRunningLdenv.add(dir);
+		}
+		if (next !== text && !dryRun) fs.writeFileSync(file, next);
+	}
+}
+
+// a root script that keeps ldenv and leads to a package declaring LDENV_BASE_FOLDER
+// stops with an error at run time: say which, and how to fix it
+for (const {label, used} of keptLdenv) {
+	const name = label.replace(/^.*"(.*)"$/, '$1');
+	const before = new Map(reached);
+	reached.clear();
+	reach(project, name);
+	const leads = [...reached.keys()].filter((d) => packagesRunningLdenv.has(d));
+	reached.clear();
+	for (const [k, v] of before) reached.set(k, v);
+	if (leads.length > 0 && rootHasEnv) {
+		notes.push(
+			`${label} keeps ldenv (its own arguments use @@${used}) but leads to ${leads.map((d) => path.relative(project, d)).join(', ')}, which load the root themselves: ldenv will stop with an error there. Fix by hand: move the @@${used} argument into the package script, and use ldrun at the root.`,
+		);
+	} else {
+		notes.push(`${label} keeps ldenv (its own arguments use @@${used})`);
 	}
 }
 

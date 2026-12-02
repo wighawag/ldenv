@@ -57,3 +57,4 @@ The reviewer listed what is not worth simplifying, and I agree: the exact dotenv
 
 - The reviewer's B4 (drop "an inner ldenv takes the outer's mode before `$MODE`", spec 2.1 step 2): kept, so a nested script using `-n` (for example `ldenv -n HARDHAT_NETWORK tsx @@` run in a terminal of a zellij session started by ldenv) inherits the session's mode.
 - B7 (static musl Linux binaries instead of glibc): done.
+- Later, from the human: the variables are renamed `LDENV_OVERRIDE_FOLDER`, `LDENV_BASE_FOLDER`, `LDENV_EXTRA_FILES`; `ldenv -w` prints a notice for folders an outer ldenv loaded; and the templates and the migration use `LDENV_BASE_FOLDER` with `ldrun` at the root (packages load their environment, so their watch mode sees root edits).

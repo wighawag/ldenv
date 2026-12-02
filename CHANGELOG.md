@@ -25,6 +25,7 @@ ldenv is now a native binary (Rust), with a redesigned command line. The npm pac
 ### New
 
 - `ldrun`: the same command line without loading files.
+- The recommended monorepo layout: packages load their environment (`ldenv`, `LDENV_BASE_FOLDER=..`), the root forwards with `ldrun`; the migration script sets it up.
 - `--help`, `--version`, `--`, long option names (`--mode`, `--default-mode`, `--mode-var`, `--no-parse`, `--watch`).
 
 ## 0.7.0

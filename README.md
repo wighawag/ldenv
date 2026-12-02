@@ -96,21 +96,24 @@ ldenv -w vite dev
 
 Restarts the command when one of its env files changes (or appears, or disappears), stopping its whole process tree first (SIGTERM, then SIGKILL after 5 s).
 
-## Monorepos: `LDENV_OVERRIDE_FOLDER` and `LDENV_BASE_FOLDER`
+## Monorepos: `LDENV_BASE_FOLDER` and `ldrun`
 
-A package can declare, in its `.env`, how it relates to another folder (usually the repository root):
+The recommended layout: packages load their environment, the root only forwards. Each package that needs values runs its commands with `ldenv` and declares the root as its base folder:
 
 ```
 # contracts/.env
-LDENV_OVERRIDE_FOLDER=..
+LDENV_BASE_FOLDER=..
 ```
 
-- `LDENV_OVERRIDE_FOLDER`: **that folder decides**. Every variable the root's files set wins over the package's own files, in every mode; the package's files are defaults. A command run in the package and the same command run from an ldenv at the root get the same values. Configure the project in the root's files (per mode in the root's `.env.<mode>`).
-- `LDENV_BASE_FOLDER`: **that folder fills in**. Files are ranked by kind first (a `.env.<mode>` beats a `.env` wherever it is), then the package over the base. Use it with `ldrun` at the root (below).
+The root's files then fill in what the package does not set, ranked by kind of file first, then the package over the root: root `.env` < package `.env` < root `.env.local` < package `.env.local` < root `.env.<mode>` < package `.env.<mode>` < ... So the root's `.env` holds shared defaults, its `.env.<mode>` and `*.local` files beat the packages' `.env`, and a package's `.env.<mode>` beats the root's `.env`.
+
+Root scripts forward with `ldrun` (below), which loads nothing: `"web:dev": "ldrun pnpm --filter ./web dev"`. The package's ldenv reads, and in watch mode watches, the root's files itself, and a command gives the same values run from the root or inside the package. An ldenv that already loaded the root's files in front of such a package is an error that says to use ldrun.
+
+`LDENV_OVERRIDE_FOLDER=..` is the alternative: the root's values win over all the package's files (the root decides, the package's files are defaults); with it, an ldenv at the root may run the package.
 
 [spec/monorepo-env.md](spec/monorepo-env.md) is a guide for projects.
 
-When an ldenv runs a command that runs ldenv again, the outer one's values reach the inner one as environment, so they win. The first ldenv of such a chain also fixes the mode: an inner one asking for another mode is an error (unset `LDENV_CONTEXT` to start a new chain).
+When an ldenv runs a command that runs ldenv again, the outer one's values reach the inner one as environment, so they win. The first ldenv or ldrun of such a chain passes its mode down; an inner one that asks for another mode after an outer one loaded files is an error (unset `LDENV_CONTEXT` to start a new chain).
 
 ## `ldrun`
 
