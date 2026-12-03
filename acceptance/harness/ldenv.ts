@@ -56,6 +56,11 @@ export type RunOptions = {
 	stdin?: string;
 	/** run `ldrun` instead of `ldenv` */
 	ldrun?: boolean;
+	/**
+	 * run this program instead of ldenv, the run's arguments appended (e.g.
+	 * `['/bin/sh', '-c']` with the script as the argument: ldenv found on PATH)
+	 */
+	exec?: string[];
 };
 
 function killGroup(pid: number, signal: NodeJS.Signals) {
@@ -245,8 +250,9 @@ export class Sandbox {
 	}
 
 	private spawn(args: string[], opts: RunOptions): ChildProcess {
-		const command = path.join(this.bin, opts.ldrun ? 'ldrun' : 'ldenv');
-		const child = spawn(command, args, {
+		const command = opts.exec ? opts.exec[0] : path.join(this.bin, opts.ldrun ? 'ldrun' : 'ldenv');
+		const argv = opts.exec ? [...opts.exec.slice(1), ...args] : args;
+		const child = spawn(command, argv, {
 			cwd: this.path(opts.cwd ?? '.'),
 			env: this.env(opts),
 			stdio: [opts.stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],

@@ -106,13 +106,13 @@ describe('@@{...} templates (spec 5)', () => {
 	});
 
 	it('TPL-003 fallback lists: the first non-empty', async () => {
-		expect(await argv('A=\nB=two', ['@@{A,B}', '@@{NOPE,B}', '@@{NOPE,NOPE2:-d}'])).toEqual([
+		expect(await argv('A=\nB=two', ['@@{A/B}', '@@{NOPE/B}', '@@{NOPE/NOPE2:-d}'])).toEqual([
 			'two',
 			'two',
 			'd',
 		]);
-		expect(await failing('', ['@@{A,B,C}'])).toBe(
-			'ldenv: none of A, B, C is set (or non-empty); give a default with @@{A,B,C:-default}\n',
+		expect(await failing('', ['@@{A/B/C}'])).toBe(
+			'ldenv: none of A, B, C is set (or non-empty); give a default with @@{A/B/C:-default}\n',
 		);
 	});
 
@@ -123,14 +123,14 @@ describe('@@{...} templates (spec 5)', () => {
 		expect(
 			await argv(
 				'ETH_NODE_URI_celo-sepolia=c\nETH_NODE_URI=dflt',
-				['@@{ETH_NODE_URI_@@MODE,ETH_NODE_URI}'],
+				['@@{ETH_NODE_URI_@@MODE/ETH_NODE_URI}'],
 				{
 					ldenv: ['-m', 'celo-sepolia'],
 				},
 			),
 		).toEqual(['c']);
 		expect(
-			await argv('ETH_NODE_URI=dflt', ['@@{ETH_NODE_URI_@@MODE,ETH_NODE_URI}'], {
+			await argv('ETH_NODE_URI=dflt', ['@@{ETH_NODE_URI_@@MODE/ETH_NODE_URI}'], {
 				ldenv: ['-m', 'x'],
 			}),
 		).toEqual(['dflt']);
@@ -147,7 +147,7 @@ describe('@@{...} templates (spec 5)', () => {
 		expect(await failing('', ['@@{X'])).toBe('ldenv: in "@@{X": @@{ without its closing }\n');
 		expect(await failing('', ['@@{}'])).toBe('ldenv: in "@@{}": @@{...} needs a name\n');
 		expect(await failing('', ['@@{X:y}'])).toBe(
-			`ldenv: in "@@{X:y}": unexpected character in @@{...}: expected a name, ',', ':-', '-', ':+', '+', '==', '!=' or '}'\n`,
+			`ldenv: in "@@{X:y}": unexpected character in @@{...}: expected a name, '/', ':-', '-', ':+', '+', '==', '!=' or '}'\n`,
 		);
 	});
 });
@@ -170,8 +170,8 @@ describe('conditions in @@{...} (spec 5)', () => {
 		const args = [
 			'@@{MODE==localhost:+eq}',
 			'@@{MODE!=localhost:+ne}',
-			'@@{MODE==localhost,memory:+in}',
-			'@@{MODE!=localhost,memory:+out}',
+			'@@{MODE==localhost/memory:+in}',
+			'@@{MODE!=localhost/memory:+out}',
 		];
 		expect(await argv('', args, {ldenv: ['-m', 'localhost']})).toEqual(['eq', '', 'in', '']);
 		expect(await argv('', args, {ldenv: ['-m', 'sepolia']})).toEqual(['', 'ne', '', 'out']);
@@ -195,24 +195,24 @@ describe('conditions in @@{...} (spec 5)', () => {
 	});
 });
 
-describe('@@? drops, @@* splits (spec 5)', () => {
+describe('@@~ drops, @@... splits (spec 5)', () => {
 	it('DROP-001 the argument goes away when the marked reference is empty', async () => {
 		expect(
 			await argv('X=x\nE=', [
 				'a',
-				'@@?X',
-				'@@?E',
-				'@@?NOPE',
-				'--fork-url=@@?NOPE',
-				'--fork-url=@@?X',
-				'@@?{NOPE-}',
+				'@@~X',
+				'@@~E',
+				'@@~NOPE',
+				'--fork-url=@@~NOPE',
+				'--fork-url=@@~X',
+				'@@~{NOPE-}',
 				'b',
 			]),
 		).toEqual(['a', 'x', '--fork-url=x', 'b']);
 	});
 
 	it('DROP-002 the forge case: a flag unless the mode is localhost', async () => {
-		const args = ['--broadcast', '@@?{MODE!=localhost:+--skip-simulation}'];
+		const args = ['--broadcast', '@@~{MODE!=localhost:+--skip-simulation}'];
 		expect(await argv('', args, {ldenv: ['-m', 'localhost']})).toEqual(['--broadcast']);
 		expect(await argv('', args, {ldenv: ['-m', 'sepolia']})).toEqual([
 			'--broadcast',
@@ -224,12 +224,12 @@ describe('@@? drops, @@* splits (spec 5)', () => {
 		expect(await argv('', ['@@{NOPE-}', '@@{NOPE:+x}'])).toEqual(['', '']);
 	});
 
-	it('SPLIT-001 @@* splits on whitespace, empty gives no argument', async () => {
+	it('SPLIT-001 @@... splits on whitespace, empty gives no argument', async () => {
 		expect(
-			await argv('F="--skip-simulation  --slow"\nE=', ['a', '@@*F', '@@*E', '@@*NOPE', 'b']),
+			await argv('F="--skip-simulation  --slow"\nE=', ['a', '@@...F', '@@...E', '@@...NOPE', 'b']),
 		).toEqual(['a', '--skip-simulation', '--slow', 'b']);
 		expect(
-			await argv('F_sepolia="--x --y"', ['@@*{F_@@MODE,F}', '@@*{MODE==sepolia:+--slow --z}'], {
+			await argv('F_sepolia="--x --y"', ['@@...{F_@@MODE/F}', '@@...{MODE==sepolia:+--slow --z}'], {
 				ldenv: ['-m', 'sepolia'],
 			}),
 		).toEqual(['--x', '--y', '--slow', '--z']);
@@ -238,36 +238,39 @@ describe('@@? drops, @@* splits (spec 5)', () => {
 	it('SPLIT-002 a produced ~~ or @@ is an ordinary argument', async () => {
 		const s = sandbox();
 		s.write('.env', 'W="x ~~ @@ y"');
-		const r = await s.run(['probe', '@@*W']);
+		const r = await s.run(['probe', '@@...W']);
 		expect(probesOf(r).map((p) => p.argv)).toEqual([['x', '~~', '@@', 'y']]);
 	});
 
-	it('SPLIT-003 @@* must be the whole argument', async () => {
-		expect(await failing('F=a', ['--f=@@*F'])).toBe(
-			'ldenv: in "--f=@@*F": @@* must be the whole argument\n',
+	it('SPLIT-003 @@... must be the whole argument', async () => {
+		expect(await failing('F=a', ['--f=@@...F'])).toBe(
+			'ldenv: in "--f=@@...F": @@... must be the whole argument\n',
 		);
 	});
 
 	it('MARK-001 markers are not for assignments, nor nested', async () => {
 		const s = sandbox();
-		const r = await s.run(['A=@@?X', 'probe']);
+		const r = await s.run(['A=@@~X', 'probe']);
 		expect(r.code).toBe(2);
 		expect(r.stderr).toBe(
-			'ldenv: in "@@?X": @@? and @@* are for command arguments, not assignments\n',
+			'ldenv: in "@@~X": @@~ and @@... are for command arguments, not assignments\n',
 		);
-		expect(await failing('', ['@@{NOPE:-@@?X}'])).toBe(
-			'ldenv: in "@@{NOPE:-@@?X}": @@? and @@* cannot be nested in another reference\n',
+		expect(await failing('', ['@@{NOPE:-@@~X}'])).toBe(
+			'ldenv: in "@@{NOPE:-@@~X}": @@~ and @@... cannot be nested in another reference\n',
 		);
 	});
 
 	it('MARK-002 ldrun has the same forms; -P passes them literally', async () => {
 		const s = sandbox();
-		const r = await s.run(['-m', 'localhost', 'probe', 'a', '@@?{MODE!=localhost:+x}', '@@*NOPE'], {
-			ldrun: true,
-		});
+		const r = await s.run(
+			['-m', 'localhost', 'probe', 'a', '@@~{MODE!=localhost:+x}', '@@...NOPE'],
+			{
+				ldrun: true,
+			},
+		);
 		expect(probeOf(r).argv).toEqual(['a']);
-		const r2 = await s.run(['-P', 'probe', '@@?X', '@@*Y']);
-		expect(probeOf(r2).argv).toEqual(['@@?X', '@@*Y']);
+		const r2 = await s.run(['-P', 'probe', '@@~X', '@@...Y']);
+		expect(probeOf(r2).argv).toEqual(['@@~X', '@@...Y']);
 	});
 
 	it('MARK-003 a sequence: each command drops and splits its own arguments', async () => {
@@ -275,11 +278,11 @@ describe('@@? drops, @@* splits (spec 5)', () => {
 		s.write('.env', 'F="-a -b"');
 		const r = await s.run([
 			'probe',
-			'@@?NOPE',
+			'@@~NOPE',
 			'~~',
 			'probe',
-			'@@*F',
-			'@@?{MODE==m:+x}',
+			'@@...F',
+			'@@~{MODE==m:+x}',
 			'@@',
 			'm',
 		]);

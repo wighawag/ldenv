@@ -70,26 +70,30 @@ ldenv echo @@GREETING                     # the value of GREETING (an error if u
 ldenv curl http://@@HOST:@@PORT/health    # a name ends at the first non-name character
 ldenv echo @@{NAME:-default}              # a default when unset or empty
 ldenv echo @@{NAME-}                      # empty when unset, never an error
-ldenv echo @@{A,B}                        # the first one set
-ldenv echo @@{ETH_NODE_URI_@@MODE,ETH_NODE_URI}   # a name built from the mode
+ldenv echo @@{A/B}                        # the first one set
+ldenv echo @@{ETH_NODE_URI_@@MODE/ETH_NODE_URI}   # a name built from the mode
 ldenv echo @@{FORK_URL:+forking}          # the text when set and non-empty, else empty (+: when set)
 ldenv echo @@{MODE!=localhost:+live}      # the text unless MODE is localhost, else empty
-ldenv echo @@{MODE==localhost,memory:+dev}   # the text when MODE is one of the list, else empty
+ldenv echo @@{MODE==localhost/memory:+dev}   # the text when MODE is one of the list, else empty
 ```
 
 An empty result is an empty argument. Two markers change that:
 
 ```bash
-# @@? drops the whole argument when the reference is empty (unset is not an error)
-ldenv forge script Deploy.s.sol --broadcast @@?{MODE!=localhost:+--skip-simulation}
-ldenv anvil --fork-url=@@?FORK_URL        # no --fork-url= at all without FORK_URL
+# @@~ drops the whole argument when the reference is empty (unset is not an error)
+ldenv forge script Deploy.s.sol --broadcast @@~{MODE!=localhost:+--skip-simulation}
+ldenv anvil --fork-url=@@~FORK_URL        # no --fork-url= at all without FORK_URL
 
-# @@* splits the value on whitespace into several arguments (none when empty)
-ldenv forge script Deploy.s.sol @@*FORGE_FLAGS    # FORGE_FLAGS="--slow --legacy" gives two
-ldenv forge script Deploy.s.sol @@*{FORGE_FLAGS_@@MODE,FORGE_FLAGS}
+# @@... splits the value on whitespace into several arguments (none when empty)
+ldenv forge script Deploy.s.sol @@...FORGE_FLAGS    # FORGE_FLAGS="--slow --legacy" gives two
+ldenv forge script Deploy.s.sol @@...{FORGE_FLAGS_@@MODE/FORGE_FLAGS}
 ```
 
-`@@*` must be the whole argument; there is no quoting inside the value, so a word cannot contain spaces. In an interactive shell, quote these arguments (`'@@?{...}'`): bash expands `{a,b}` and zsh complains about `?` and `*`; `package.json` scripts need no quotes.
+`@@...` must be the whole argument; there is no quoting inside the value, so a word cannot contain spaces.
+
+### No quotes needed
+
+Every form above passes unquoted through the shells that run `package.json` scripts (pnpm and npm use `sh`: bash on macOS and NixOS, dash on Debian and Ubuntu) and through bash, zsh, fish and mksh in a terminal. That is why lists are separated by `/`, and why the markers are `~` and `...` rather than glob characters. One exception: a comma inside `@@{...}`, which can only be in a default or a text (`@@{X:-a,b}`), is split by bash's brace expansion, so quote that argument (`"@@{X:-a,b}"`, in JSON `\"@@{X:-a,b}\"`). In a `package.json` script ldenv checks this: it reads the script from `npm_lifecycle_script` and stops with an error on an unquoted comma inside `@@{...}`, whatever the machine's `sh` (it cannot see a command line the script passes to another shell, such as `sh -c '...'` or `concurrently "..."`). Two setups need quotes around every braced form: pnpm's `shell-emulator=true` (and Yarn's shell), which reject any `{`, and PowerShell, which rejects any word starting with `@`. zellij `.kdl` arguments involve no shell.
 
 `-P` passes the arguments as they are.
 

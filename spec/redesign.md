@@ -96,6 +96,8 @@ Problems: `@:` means "end of the name" or "start of a default" depending on how 
 - A literal `@@` in an argument (for a nested ldenv in an `sh -c` string): `-P`, as today.
 - The `@:` forms and the `:NAME:` composition go away (9 places, rewritten by the migration script).
 
+Revised in 0.10: the list separator is `/` (`@@{A/B}`), because bash, which is `sh` on macOS and NixOS, brace-expands the unquoted `@@{A,B}` of a package.json script into two arguments. This section did not check brace expansion. See `spec/shell-safe-syntax.md`.
+
 ## 4. Setting variables for the command (`@=NAME=value`)
 
 Today `tsx @=HARDHAT_FORK=@@MODE @@` sets a variable from inside the arguments, for the following arguments, later commands and the children; the value cannot contain `=`.

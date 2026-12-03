@@ -32,10 +32,10 @@ Arguments:
   NAME=value   set a variable for the command(s) (after the files)
   ~~           runs the next command if the previous one succeeded
   @@           (a lone @@, ending a package.json script) the next argument is the mode
-  @@NAME       the value of NAME; @@{{NAME:-default}}, @@{{A,B}}, @@{{X_@@MODE}}
-  @@{{X:+text}}  text when X is set; @@{{MODE!=localhost:+text}}, @@{{MODE==a,b:+text}}
-  @@?X         drop the argument when empty; @@?{{MODE!=localhost:+--flag}}
-  @@*X         split the value on whitespace into arguments (none when empty)
+  @@NAME       the value of NAME; @@{{NAME:-default}}, @@{{A/B}}, @@{{X_@@MODE}}
+  @@{{X:+text}}  text when X is set; @@{{MODE!=localhost:+text}}, @@{{MODE==a/b:+text}}
+  @@~X         drop the argument when empty; @@~{{MODE!=localhost:+--flag}}
+  @@...X       split the value on whitespace into arguments (none when empty)
 
 Files, in increasing precedence: .env, LDENV_EXTRA_FILES, .env.local, .env.<mode>,
 .env.<mode>.local, then the environment. LDENV_OVERRIDE_FOLDER / LDENV_BASE_FOLDER in .env
@@ -66,6 +66,16 @@ pub fn main(role: Role) {
         Ok(Action::Run(cli)) => cli,
         Err(e) => fail(e.to_string()),
     };
+    // a package.json script whose sh may have split a @@{...} (spec 5.2)
+    if let Some(script) = std::env::var_os("npm_lifecycle_script")
+        && let Some(word) = crate::script::unquoted_comma(&script.to_string_lossy())
+    {
+        fail(format!(
+            "the package.json script has a comma inside @@{{...}} in {word:?}: \
+             sh splits that argument where sh is bash (macOS, NixOS); \
+             quote it, or separate names and values with /"
+        ));
+    }
     let verbose_on = cli.verbose;
     let mut verbose = move |msg: String| {
         if verbose_on {

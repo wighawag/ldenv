@@ -1,6 +1,6 @@
 # Conditional and list arguments (design)
 
-Status: accepted (option A, chosen by the human on 2026-12-03). The normative text is `spec/ldenv.md` section 5; this file records the reasons and the options considered.
+Status: accepted (option A, chosen by the human on 2026-12-03), then revised in 0.10: lists are separated by `/` and the markers are `@@~` (drop) and `@@...` (split), because bash, the `sh` of package.json scripts on macOS and NixOS, brace-expands `{a,b}`, and `?` and `*` are globs (`spec/shell-safe-syntax.md`). This file keeps the 0.9 forms as they were designed. The normative text is `spec/ldenv.md` section 5; this file records the reasons and the options considered.
 
 ## The problem
 

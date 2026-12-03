@@ -4,7 +4,7 @@ use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubstError {
-    /// `@@NAME` or `@@{A,B}` with no value and no default
+    /// `@@NAME` or `@@{A/B}` with no value and no default
     Missing { names: Vec<String> },
     /// `@@` followed by neither `{` nor a name
     Bare { arg: String },
@@ -24,7 +24,7 @@ impl fmt::Display for SubstError {
                 f,
                 "none of {} is set (or non-empty); give a default with @@{{{}:-default}}",
                 names.join(", "),
-                names.join(",")
+                names.join("/")
             ),
             SubstError::Bare { arg } => write!(
                 f,
@@ -37,18 +37,22 @@ impl fmt::Display for SubstError {
 
 impl std::error::Error for SubstError {}
 
-const NESTED_MARKER: &str = "@@? and @@* cannot be nested in another reference";
-const SPLIT_ALONE: &str = "@@* must be the whole argument";
-const MARKER_IN_ASSIGNMENT: &str = "@@? and @@* are for command arguments, not assignments";
+const NESTED_MARKER: &str = "@@~ and @@... cannot be nested in another reference";
+const SPLIT_ALONE: &str = "@@... must be the whole argument";
+const MARKER_IN_ASSIGNMENT: &str = "@@~ and @@... are for command arguments, not assignments";
+const OLD_DROP: &str = "@@? is now @@~ (drop the argument when empty)";
+const OLD_SPLIT: &str = "@@* is now @@... (split the value into arguments)";
+const NAMES_COMMA: &str = "names are separated by /, not , (sh splits a comma inside {...})";
+const VALUES_COMMA: &str = "values are separated by /, not , (sh splits a comma inside {...})";
 const COMPARISON_TEXT: &str = "a comparison needs :+text (@@{X==a:+text})";
 const UNCLOSED: &str = "@@{ without its closing }";
 
 /// A marker right after `@@`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Marker {
-    /// `@@?`: the argument is dropped when the reference is empty
+    /// `@@~`: the argument is dropped when the reference is empty
     Drop,
-    /// `@@*`: the value is split on whitespace into arguments
+    /// `@@...`: the value is split on whitespace into arguments
     Split,
 }
 
@@ -68,7 +72,7 @@ enum Tail {
     Default { empty_too: bool, text: Vec<Piece> },
     /// `:+text` (`non_empty`) or `+text`: the text when some name has a value, else empty
     Alt { non_empty: bool, text: Vec<Piece> },
-    /// `==v1,v2:+text` or `!=...`: the text when the tested value is (not) one of the values
+    /// `==v1/v2:+text` or `!=...`: the text when the tested value is (not) one of the values
     Compare {
         negate: bool,
         values: Vec<Vec<Piece>>,
@@ -140,14 +144,21 @@ impl<'a> Parser<'a> {
     /// At `@@`: an optional marker, then a bare name or a template.
     fn reference(&mut self) -> Result<Piece, SubstError> {
         self.i += 2;
-        let marker = match self.b.get(self.i) {
-            Some(b'?') => Some(Marker::Drop),
-            Some(b'*') => Some(Marker::Split),
-            _ => None,
-        };
-        if marker.is_some() {
-            self.i += 1;
+        // the 0.9 markers, glob characters for the shells
+        match self.b.get(self.i) {
+            Some(b'?') => return Err(self.err(OLD_DROP)),
+            Some(b'*') => return Err(self.err(OLD_SPLIT)),
+            _ => {}
         }
+        let marker = if self.at(b"~") {
+            self.i += 1;
+            Some(Marker::Drop)
+        } else if self.at(b"...") {
+            self.i += 3;
+            Some(Marker::Split)
+        } else {
+            None
+        };
         let piece = match self.b.get(self.i) {
             Some(b'{') => {
                 if marker.is_some() && self.depth > 0 {
@@ -215,9 +226,11 @@ impl<'a> Parser<'a> {
                 return Err(self.err("@@{...} needs a name"));
             }
             names.push(name);
-            let tail = if self.at(b",") {
+            let tail = if self.at(b"/") {
                 self.i += 1;
                 continue;
+            } else if self.at(b",") {
+                return Err(self.err(NAMES_COMMA));
             } else if self.at(b"}") {
                 self.i += 1;
                 None
@@ -243,7 +256,7 @@ impl<'a> Parser<'a> {
                 return Err(self.err(UNCLOSED));
             } else {
                 return Err(self.err(
-                    "unexpected character in @@{...}: expected a name, ',', ':-', '-', ':+', '+', '==', '!=' or '}'",
+                    "unexpected character in @@{...}: expected a name, '/', ':-', '-', ':+', '+', '==', '!=' or '}'",
                 ));
             };
             return Ok(Template { names, tail });
@@ -254,9 +267,11 @@ impl<'a> Parser<'a> {
     fn comparison(&mut self, negate: bool) -> Result<Tail, SubstError> {
         let mut values = Vec::new();
         loop {
-            values.push(self.built(&|c| c != b',' && c != b':' && c != b'}')?);
-            if self.at(b",") {
+            values.push(self.built(&|c| c != b'/' && c != b',' && c != b':' && c != b'}')?);
+            if self.at(b"/") {
                 self.i += 1;
+            } else if self.at(b",") {
+                return Err(self.err(VALUES_COMMA));
             } else if self.at(b":+") {
                 self.i += 2;
                 return Ok(Tail::Compare {
@@ -395,7 +410,7 @@ pub fn substitute(arg: &str, lookup: Lookup) -> Result<String, SubstError> {
 }
 
 /// Substitutes every `@@` reference of a command argument: no argument when
-/// a `@@?` reference is empty, the words of the value for `@@*`, else one.
+/// a `@@~` reference is empty, the words of the value for `@@...`, else one.
 pub fn substitute_arg(arg: &str, lookup: Lookup) -> Result<Vec<String>, SubstError> {
     if !arg.contains("@@") {
         return Ok(vec![arg.to_string()]);
@@ -471,9 +486,9 @@ mod tests {
         ];
         assert_eq!(s("@@{M}_s", &env).unwrap(), "celo-sepolia_s");
         assert_eq!(s("@@{U_@@M}", &env).unwrap(), "u");
-        assert_eq!(s("@@{U_@@{M},X}", &env).unwrap(), "u");
-        assert_eq!(s("@@{NOPE,X}", &env).unwrap(), "x");
-        assert_eq!(s("@@{E,X}", &env).unwrap(), "x");
+        assert_eq!(s("@@{U_@@{M}/X}", &env).unwrap(), "u");
+        assert_eq!(s("@@{NOPE/X}", &env).unwrap(), "x");
+        assert_eq!(s("@@{E/X}", &env).unwrap(), "x");
         assert_eq!(s("@@{NOPE:-d,e}", &env).unwrap(), "d,e");
         assert_eq!(s("@@{E:-d}", &env).unwrap(), "d");
         assert_eq!(s("@@{E-d}", &env).unwrap(), "");
@@ -481,7 +496,7 @@ mod tests {
         assert_eq!(s("@@{NOPE:-@@X/@@{NOPE2:-y}}", &env).unwrap(), "x/y");
         assert_eq!(s("@@{NOPE:-}", &env).unwrap(), "");
         assert!(matches!(
-            s("@@{NOPE,E}", &env),
+            s("@@{NOPE/E}", &env),
             Err(SubstError::Missing { .. })
         ));
         assert!(matches!(s("@@{X", &env), Err(SubstError::Template { .. })));
@@ -516,9 +531,9 @@ mod tests {
         assert_eq!(s("@@{X+alt}", &env).unwrap(), "alt");
         assert_eq!(s("@@{E+alt}", &env).unwrap(), "alt");
         assert_eq!(s("@@{NOPE+alt}", &env).unwrap(), "");
-        assert_eq!(s("@@{NOPE,X:+a,b}", &env).unwrap(), "a,b");
-        assert_eq!(s("@@{NOPE,E:+a}", &env).unwrap(), "");
-        assert_eq!(s("@@{NOPE,E+a}", &env).unwrap(), "a");
+        assert_eq!(s("@@{NOPE/X:+a,b}", &env).unwrap(), "a,b");
+        assert_eq!(s("@@{NOPE/E:+a}", &env).unwrap(), "");
+        assert_eq!(s("@@{NOPE/E+a}", &env).unwrap(), "a");
         // the alt text is substituted only when used
         assert_eq!(s("@@{X:+@@X/@@{NOPE:-d}}", &env).unwrap(), "x/d");
         assert_eq!(s("@@{E:+@@NOPE}", &env).unwrap(), "");
@@ -541,8 +556,8 @@ mod tests {
         assert_eq!(s("@@{MODE!=localhost:+yes}", &env).unwrap(), "");
         assert_eq!(s("@@{MODE==sepolia:+yes}", &env).unwrap(), "");
         assert_eq!(s("@@{MODE!=sepolia:+yes}", &env).unwrap(), "yes");
-        assert_eq!(s("@@{MODE==memory,localhost:+yes}", &env).unwrap(), "yes");
-        assert_eq!(s("@@{MODE!=memory,localhost:+yes}", &env).unwrap(), "");
+        assert_eq!(s("@@{MODE==memory/localhost:+yes}", &env).unwrap(), "yes");
+        assert_eq!(s("@@{MODE!=memory/localhost:+yes}", &env).unwrap(), "");
         assert_eq!(s("@@{N==celo-sepolia:+c}", &env).unwrap(), "c");
         // case-sensitive, exact
         assert_eq!(s("@@{MODE==Localhost:+yes}", &env).unwrap(), "");
@@ -553,11 +568,11 @@ mod tests {
         assert_eq!(s("@@{E==:+empty}", &env).unwrap(), "empty");
         assert_eq!(s("@@{MODE==:+empty}", &env).unwrap(), "");
         // the tested value of a list: the first set and non-empty
-        assert_eq!(s("@@{E,NOPE,MODE==localhost:+yes}", &env).unwrap(), "yes");
+        assert_eq!(s("@@{E/NOPE/MODE==localhost:+yes}", &env).unwrap(), "yes");
         // values with references
         assert_eq!(s("@@{MODE==@@L:+yes}", &env).unwrap(), "yes");
         assert_eq!(
-            s("@@{MODE==x,@@{NOPE:-localhost}:+yes}", &env).unwrap(),
+            s("@@{MODE==x/@@{NOPE:-localhost}:+yes}", &env).unwrap(),
             "yes"
         );
         // the text may contain spaces and references
@@ -584,47 +599,47 @@ mod tests {
         );
         assert_eq!(
             reason(s("@@{MODE=a:+x}", &env)),
-            "unexpected character in @@{...}: expected a name, ',', ':-', '-', ':+', '+', '==', '!=' or '}'"
+            "unexpected character in @@{...}: expected a name, '/', ':-', '-', ':+', '+', '==', '!=' or '}'"
         );
     }
 
     #[test]
     fn drop_marker() {
         let env = [("X", "x"), ("E", ""), ("MODE", "sepolia")];
-        assert_eq!(a("@@?X", &env).unwrap(), vec!["x"]);
-        assert_eq!(a("@@?E", &env).unwrap(), Vec::<String>::new());
-        assert_eq!(a("@@?NOPE", &env).unwrap(), Vec::<String>::new());
-        assert_eq!(a("--fork-url=@@?NOPE", &env).unwrap(), Vec::<String>::new());
-        assert_eq!(a("--fork-url=@@?X", &env).unwrap(), vec!["--fork-url=x"]);
-        assert_eq!(a("@@?{NOPE}", &env).unwrap(), Vec::<String>::new());
-        assert_eq!(a("@@?{NOPE:-d}", &env).unwrap(), vec!["d"]);
-        assert_eq!(a("@@?{NOPE-}", &env).unwrap(), Vec::<String>::new());
+        assert_eq!(a("@@~X", &env).unwrap(), vec!["x"]);
+        assert_eq!(a("@@~E", &env).unwrap(), Vec::<String>::new());
+        assert_eq!(a("@@~NOPE", &env).unwrap(), Vec::<String>::new());
+        assert_eq!(a("--fork-url=@@~NOPE", &env).unwrap(), Vec::<String>::new());
+        assert_eq!(a("--fork-url=@@~X", &env).unwrap(), vec!["--fork-url=x"]);
+        assert_eq!(a("@@~{NOPE}", &env).unwrap(), Vec::<String>::new());
+        assert_eq!(a("@@~{NOPE:-d}", &env).unwrap(), vec!["d"]);
+        assert_eq!(a("@@~{NOPE-}", &env).unwrap(), Vec::<String>::new());
         assert_eq!(
-            a("@@?{MODE!=localhost:+--skip-simulation}", &env).unwrap(),
+            a("@@~{MODE!=localhost:+--skip-simulation}", &env).unwrap(),
             vec!["--skip-simulation"]
         );
         assert_eq!(
-            a("@@?{MODE==localhost:+--skip-simulation}", &env).unwrap(),
+            a("@@~{MODE==localhost:+--skip-simulation}", &env).unwrap(),
             Vec::<String>::new()
         );
         // any empty marked reference drops the argument
-        assert_eq!(a("@@?X:@@?E", &env).unwrap(), Vec::<String>::new());
+        assert_eq!(a("@@~X:@@~E", &env).unwrap(), Vec::<String>::new());
         // nested references keep their rules
         assert!(matches!(
-            a("@@?{U_@@NOPE}", &env),
+            a("@@~{U_@@NOPE}", &env),
             Err(SubstError::Missing { .. })
         ));
         // plain references in the same argument keep their rules
         assert!(matches!(
-            a("@@?E/@@NOPE", &env),
+            a("@@~E/@@NOPE", &env),
             Err(SubstError::Missing { .. })
         ));
         // unmarked forms keep their empty argument
         assert_eq!(a("@@{NOPE-}", &env).unwrap(), vec![""]);
         assert_eq!(a("@@{MODE==localhost:+x}", &env).unwrap(), vec![""]);
         assert_eq!(a("", &env).unwrap(), vec![""]);
-        assert!(matches!(a("@@?", &env), Err(SubstError::Bare { .. })));
-        assert!(matches!(a("@@?1", &env), Err(SubstError::Bare { .. })));
+        assert!(matches!(a("@@~", &env), Err(SubstError::Bare { .. })));
+        assert!(matches!(a("@@~1", &env), Err(SubstError::Bare { .. })));
     }
 
     #[test]
@@ -638,53 +653,102 @@ mod tests {
             ("F_sepolia", "--x"),
         ];
         assert_eq!(
-            a("@@*F", &env).unwrap(),
+            a("@@...F", &env).unwrap(),
             vec!["--skip-simulation", "--slow"]
         );
-        assert_eq!(a("@@*W", &env).unwrap(), vec!["a", "b", "c"]);
-        assert_eq!(a("@@*E", &env).unwrap(), Vec::<String>::new());
-        assert_eq!(a("@@*S", &env).unwrap(), Vec::<String>::new());
-        assert_eq!(a("@@*NOPE", &env).unwrap(), Vec::<String>::new());
-        assert_eq!(a("@@*{F_@@MODE,F}", &env).unwrap(), vec!["--x"]);
+        assert_eq!(a("@@...W", &env).unwrap(), vec!["a", "b", "c"]);
+        assert_eq!(a("@@...E", &env).unwrap(), Vec::<String>::new());
+        assert_eq!(a("@@...S", &env).unwrap(), Vec::<String>::new());
+        assert_eq!(a("@@...NOPE", &env).unwrap(), Vec::<String>::new());
+        assert_eq!(a("@@...{F_@@MODE/F}", &env).unwrap(), vec!["--x"]);
         assert_eq!(
-            a("@@*{F_x,F}", &env).unwrap(),
+            a("@@...{F_x/F}", &env).unwrap(),
             vec!["--skip-simulation", "--slow"]
         );
         assert_eq!(
-            a("@@*{MODE!=localhost:+--skip-simulation --slow}", &env).unwrap(),
+            a("@@...{MODE!=localhost:+--skip-simulation --slow}", &env).unwrap(),
             vec!["--skip-simulation", "--slow"]
         );
         // a produced ~~ or @@ is an ordinary argument
         assert_eq!(
-            a("@@*X", &[("X", "~~ @@ \"a b\"")]).unwrap(),
+            a("@@...X", &[("X", "~~ @@ \"a b\"")]).unwrap(),
             vec!["~~", "@@", "\"a", "b\""]
         );
-        assert_eq!(reason(a("x@@*F", &env)), "@@* must be the whole argument");
-        assert_eq!(reason(a("@@*F/", &env)), "@@* must be the whole argument");
         assert_eq!(
-            reason(a("@@*F@@*F", &env)),
-            "@@* must be the whole argument"
+            reason(a("x@@...F", &env)),
+            "@@... must be the whole argument"
         );
         assert_eq!(
-            reason(a("@@{NOPE:-@@*F}", &env)),
-            "@@? and @@* cannot be nested in another reference"
+            reason(a("@@...F/", &env)),
+            "@@... must be the whole argument"
         );
         assert_eq!(
-            reason(a("@@{X_@@?F}", &env)),
-            "@@? and @@* cannot be nested in another reference"
+            reason(a("@@...F@@...F", &env)),
+            "@@... must be the whole argument"
         );
-        assert!(matches!(a("@@*", &env), Err(SubstError::Bare { .. })));
+        assert_eq!(
+            reason(a("@@{NOPE:-@@...F}", &env)),
+            "@@~ and @@... cannot be nested in another reference"
+        );
+        assert_eq!(
+            reason(a("@@{X_@@~F}", &env)),
+            "@@~ and @@... cannot be nested in another reference"
+        );
+        assert!(matches!(a("@@...", &env), Err(SubstError::Bare { .. })));
+    }
+
+    #[test]
+    fn shell_safe_forms_only() {
+        // a comma in a list: sh (bash) would have split it
+        assert_eq!(
+            reason(s("@@{A,B}", &[])),
+            "names are separated by /, not , (sh splits a comma inside {...})"
+        );
+        assert_eq!(
+            reason(s("@@{X_@@M,X:-d}", &[])),
+            "names are separated by /, not , (sh splits a comma inside {...})"
+        );
+        assert_eq!(
+            reason(s("@@{M==a,b:+t}", &[])),
+            "values are separated by /, not , (sh splits a comma inside {...})"
+        );
+        // the 0.9 markers (glob characters) name their replacements
+        assert_eq!(
+            reason(a("@@?X", &[])),
+            "@@? is now @@~ (drop the argument when empty)"
+        );
+        assert_eq!(
+            reason(a("--f=@@?{X:-d}", &[])),
+            "@@? is now @@~ (drop the argument when empty)"
+        );
+        assert_eq!(
+            reason(a("@@*X", &[])),
+            "@@* is now @@... (split the value into arguments)"
+        );
+        assert_eq!(
+            reason(s("@@{A:-@@?X}", &[])),
+            "@@? is now @@~ (drop the argument when empty)"
+        );
+        // a comma or a slash in a default or text is data
+        assert_eq!(s("@@{NOPE:-a,b/c}", &[]).unwrap(), "a,b/c");
+        // a missing list names the / form in its hint
+        assert_eq!(
+            s("@@{A/B}", &[]).unwrap_err().to_string(),
+            "none of A, B is set (or non-empty); give a default with @@{A/B:-default}"
+        );
+        // .. is not a marker
+        assert!(matches!(a("@@..X", &[]), Err(SubstError::Bare { .. })));
     }
 
     #[test]
     fn markers_not_in_assignments() {
         assert_eq!(
-            reason(s("@@?X", &[("X", "x")])),
-            "@@? and @@* are for command arguments, not assignments"
+            reason(s("@@~X", &[("X", "x")])),
+            "@@~ and @@... are for command arguments, not assignments"
         );
         assert_eq!(
-            reason(s("a@@*X", &[])),
-            "@@? and @@* are for command arguments, not assignments"
+            reason(s("a@@...X", &[])),
+            "@@~ and @@... are for command arguments, not assignments"
         );
     }
 }

@@ -191,7 +191,7 @@ pub fn substitute_value(arg: &OsStr, map: &HashMap<String, String>) -> Result<Os
 }
 
 /// Substitutes one command argument into zero, one or several arguments
-/// (`@@?` drops, `@@*` splits); left as is when it is not UTF-8.
+/// (`@@~` drops, `@@...` splits); left as is when it is not UTF-8.
 pub fn substitute_arg(arg: &OsStr, map: &HashMap<String, String>) -> Result<Vec<OsString>, Fail> {
     match arg.to_str() {
         Some(s) => Ok(subst::substitute_arg(s, &|k| map.get(k).cloned())?

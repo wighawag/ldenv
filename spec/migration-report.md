@@ -1,5 +1,7 @@
 # Migration dry run (ldenv 0.6/0.7 to 0.8, base layout)
 
+The `->` lines show list fallbacks with `/` (`@@{A/B}`), as `scripts/migrate-0.8.mjs` writes them since ldenv 0.10 (`spec/shell-safe-syntax.md`); the dry run itself produced the 0.8 form `@@{A,B}`.
+
 Output of `node scripts/migrate-0.8.mjs <copy> --compare` on copies of the projects (checkouts as of 2026-12-02, gitignored `.local` files included, `node_modules` excluded). Nothing was applied to the real repositories. The layout is the one of spec/monorepo-env.md: the root forwards with `ldrun`, packages load their environment with `ldenv` and `LDENV_BASE_FOLDER=..`. `VALUES` lines compare a DIRECT run in each folder with `.env` files, ldenv 0.6 before the migration against 0.8 after it; `undefined -> x` means the folder now gets the root value when run directly (it used to get it only through an ldenv at the root). No value that a folder already had changes in any of these projects.
 
 ## catacombs
@@ -16,9 +18,9 @@ Output of `node scripts/migrate-0.8.mjs <copy> --compare` on copies of the proje
   contracts-js/.env: ENV_ROOT_FOLDER -> LDENV_BASE_FOLDER
   indexer/.env: ENV_ROOT_FOLDER -> LDENV_BASE_FOLDER
   indexer/package.json "serve": ldenv eis run -n @@ETH_NODE_URI_:MODE,ETH_NODE_URI -p ./dist/index.cjs --disable-cache --deployments ../contracts/deployments/@@MODE @@
-    -> ldenv eis run -n @@{ETH_NODE_URI_@@MODE,ETH_NODE_URI} -p ./dist/index.cjs --disable-cache --deployments ../contracts/deployments/@@MODE @@
+    -> ldenv eis run -n @@{ETH_NODE_URI_@@MODE/ETH_NODE_URI} -p ./dist/index.cjs --disable-cache --deployments ../contracts/deployments/@@MODE @@
   indexer/package.json "index": ldenv ei -n @@ETH_NODE_URI_:MODE,ETH_NODE_URI -p ./dist/index.cjs -d src/contracts.ts -f indexed/@@MODE@:.json @@
-    -> ldenv ei -n @@{ETH_NODE_URI_@@MODE,ETH_NODE_URI} -p ./dist/index.cjs -d src/contracts.ts -f indexed/@@MODE.json @@
+    -> ldenv ei -n @@{ETH_NODE_URI_@@MODE/ETH_NODE_URI} -p ./dist/index.cjs -d src/contracts.ts -f indexed/@@MODE.json @@
   package.json "local_node": ldenv pnpm --filter ./contracts local_node
     -> ldrun pnpm --filter ./contracts local_node
   package.json "contracts:export": ldenv -d localhost pnpm run --filter ./contracts export -n @@MODE --json ../helper-services/fuzd/contracts.json --ts ../indexer/src/contracts.ts,../web/src/data/contracts.ts @@
@@ -28,7 +30,7 @@ Output of `node scripts/migrate-0.8.mjs <copy> --compare` on copies of the proje
   package.json "indexer:build": ldenv pnpm run contracts:export @@MODE ~~ pnpm run --filter ./common build ~~ pnpm run --filter ./indexer build ~~ @@
     -> ldrun pnpm run contracts:export @@MODE ~~ pnpm run --filter ./common build ~~ pnpm run --filter ./indexer build @@
   package.json "indexer:index": ldenv pnpm run indexer:build @@MODE ~~ pnpm --filter ./indexer index-to-file -n @@ETH_NODE_URI_:MODE,ETH_NODE_URI@:''@: -d src/contracts.ts -f ../web/static/indexed-states/@@MODE ~~ @@
-    -> ldenv pnpm run indexer:build @@MODE ~~ pnpm --filter ./indexer index-to-file -n @@{ETH_NODE_URI_@@MODE,ETH_NODE_URI:-} -d src/contracts.ts -f ../web/static/indexed-states/@@MODE @@
+    -> ldenv pnpm run indexer:build @@MODE ~~ pnpm --filter ./indexer index-to-file -n @@{ETH_NODE_URI_@@MODE/ETH_NODE_URI:-} -d src/contracts.ts -f ../web/static/indexed-states/@@MODE @@
   package.json "attach": ldenv -d localhost pnpm run indexer:index @@MODE ~~ pnpm run zellij-attach ~~ @@
     -> ldrun -d localhost pnpm run indexer:index @@MODE ~~ pnpm run zellij-attach @@
   package.json "remote-chain": ldenv pnpm run zellij-remote-chain @@
@@ -86,7 +88,7 @@ value comparison (direct runs, 0.6 -> 0.8): 0 difference(s)
   package.json "indexer:build": ldenv pnpm run contracts:export @@MODE ~~ pnpm run --filter ./common build ~~ pnpm run --filter ./indexer build ~~ @@
     -> ldrun pnpm run contracts:export @@MODE ~~ pnpm run --filter ./common build ~~ pnpm run --filter ./indexer build @@
   package.json "indexer:index": ldenv pnpm run indexer:build @@MODE ~~ pnpm --filter ./indexer index --mode @@MODE -n @@ETH_NODE_URI_:MODE,ETH_NODE_URI@:''@: ~~ @@
-    -> ldenv pnpm run indexer:build @@MODE ~~ pnpm --filter ./indexer index --mode @@MODE -n @@{ETH_NODE_URI_@@MODE,ETH_NODE_URI:-} @@
+    -> ldenv pnpm run indexer:build @@MODE ~~ pnpm --filter ./indexer index --mode @@MODE -n @@{ETH_NODE_URI_@@MODE/ETH_NODE_URI:-} @@
   package.json "attach": ldenv -d localhost pnpm run indexer:index @@MODE ~~ pnpm run zellij-attach ~~ @@
     -> ldrun -d localhost pnpm run indexer:index @@MODE ~~ pnpm run zellij-attach @@
   package.json "remote-chain": ldenv pnpm run zellij-remote-chain @@

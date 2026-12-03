@@ -1,6 +1,6 @@
-# ldenv 0.9 specification
+# ldenv 0.10 specification
 
-The normative description of the `ldenv` and `ldrun` commands and of the JavaScript library, version 0.9 (0.8 plus the argument forms of section 5: conditions, `@@?` and `@@*`, see [`conditional-args.md`](conditional-args.md)). The rationale for each choice, and the survey of existing usage, are in [`redesign.md`](redesign.md) (revision 6, accepted). The behaviour of 0.7 is in [`cli-spec.md`](cli-spec.md). The acceptance suite (`acceptance/`) checks this document section by section; the differential tests (`difftest/`) check that the Rust code and the JavaScript library agree.
+The normative description of the `ldenv` and `ldrun` commands and of the JavaScript library, version 0.10 (0.8 plus the argument forms of section 5: conditions and the markers `@@~` and `@@...`, see [`conditional-args.md`](conditional-args.md); in 0.10 lists are separated by `/` and the markers are no longer `@@?` and `@@*`, so that no form needs quoting in a shell, section 5.2 and [`shell-safe-syntax.md`](shell-safe-syntax.md)). The rationale for each choice, and the survey of existing usage, are in [`redesign.md`](redesign.md) (revision 6, accepted). The behaviour of 0.7 is in [`cli-spec.md`](cli-spec.md). The acceptance suite (`acceptance/`) checks this document section by section; the differential tests (`difftest/`) check that the Rust code and the JavaScript library agree.
 
 ## 1. Commands
 
@@ -154,30 +154,44 @@ In every argument of every command (not the command name itself) and in assignme
 
 - `@@NAME`: NAME is `[A-Za-z_][A-Za-z0-9_]*`, ending at the first other character (`@@MODE.json`, `http://@@HOST:@@PORT`).
 - `@@{...}`: a template, parsed on its source text before any inner substitution:
-  - a name list: one or more names separated by `,`, each made of literal name characters and nested `@@NAME` or `@@{...}` references (a built name may contain any character its parts produce: `@@{ETH_NODE_URI_@@MODE}`);
+  - a name list: one or more names separated by `/`, each made of literal name characters and nested `@@NAME` or `@@{...}` references (a built name may contain any character its parts produce: `@@{ETH_NODE_URI_@@MODE}`);
   - then optionally one of:
     - `:-default` or `-default`;
     - `:+text` or `+text`;
-    - `==values:+text` or `!=values:+text`, where values are one or more values separated by `,`, each made of any characters except `,`, `:`, `}`, and nested references (possibly empty);
+    - `==values:+text` or `!=values:+text`, where values are one or more values separated by `/`, each made of any characters except `/`, `,`, `:`, `}`, and nested references (possibly empty);
   - the default or text running to the matching `}` (nested `@@{` counted) and itself substituted only when used;
   - then `}`.
 - The tested value: the first name in the list whose variable is set and non-empty (with `-` or `+`: set, even empty).
 - The result:
-  - no operator, `:-`, `-`: the tested value. None: the default if there is an operator; else an error: `ldenv: @@NAME is not set (or empty); give a default with @@{NAME:-default}` (for a list, the list is named);
+  - no operator, `:-`, `-`: the tested value. None: the default if there is an operator; else an error: `ldenv: @@NAME is not set (or empty); give a default with @@{NAME:-default}` (for a list, the list is named: `ldenv: none of A, B is set (or non-empty); give a default with @@{A/B:-default}`);
   - `:+`, `+`: the text when there is a tested value, else empty;
   - `==`: the text when the tested value (empty when there is none) is exactly (case-sensitive) one of the values, else empty; `!=`: the text when it is none of them, else empty. A comparison without `:+text` is an error: `ldenv: in "<arg>": a comparison needs :+text (@@{X==a:+text})`.
 - An `@@` not followed by `{` or a name character is an error (except the slot).
+- A `,` in a name list or in the values of a comparison is an error: `ldenv: in "<arg>": names are separated by /, not , (sh splits a comma inside {...})`, and `values are separated by /, ...` for values. A `,` in a default or a text is an ordinary character (see 5.2).
 - The environment seen is the command's environment (3.4) with the assignments made so far.
 - An empty result is an empty argument, unless a marker says otherwise.
 
-### 5.1 Markers: `@@?` and `@@*`
+### 5.1 Markers: `@@~` and `@@...`
 
-In a command argument, `@@` may be followed by a marker, `?` or `*`, then the name or the `@@{...}` template:
+In a command argument, `@@` may be followed by a marker, `~` or `...`, then the name or the `@@{...}` template:
 
-- `@@?`, drop: the argument containing it is not passed when the reference produces an empty string. A `@@?` reference with no value and no default produces the empty string instead of the "is not set" error. With several `@@?` references in one argument, any empty one drops it. Other references of the argument keep their rules. `--fork-url=@@?FORK_URL`, `@@?{MODE!=localhost:+--skip-simulation}`.
-- `@@*`, split: the argument must be exactly one `@@*` reference, else an error: `ldenv: in "<arg>": @@* must be the whole argument`. The value is split on runs of ASCII whitespace (space, tab, line feed, form feed, carriage return) into arguments, leading and trailing whitespace ignored, with no quoting and no escaping. An empty or all-whitespace value, or a missing one, gives no argument. `@@*FORGE_FLAGS`, `@@*{FLAGS_@@MODE,FLAGS}`.
-- The slot (1.4) and `~~` (1.3) are found before any substitution: a `~~` or `@@` produced by `@@*` is an ordinary argument.
-- A marker inside another reference is an error: `ldenv: in "<arg>": @@? and @@* cannot be nested in another reference`. In an assignment value, a marker is an error: `ldenv: in "<arg>": @@? and @@* are for command arguments, not assignments`.
+- `@@~`, drop: the argument containing it is not passed when the reference produces an empty string. A `@@~` reference with no value and no default produces the empty string instead of the "is not set" error. With several `@@~` references in one argument, any empty one drops it. Other references of the argument keep their rules. `--fork-url=@@~FORK_URL`, `@@~{MODE!=localhost:+--skip-simulation}`.
+- `@@...`, split: the argument must be exactly one `@@...` reference, else an error: `ldenv: in "<arg>": @@... must be the whole argument`. The value is split on runs of ASCII whitespace (space, tab, line feed, form feed, carriage return) into arguments, leading and trailing whitespace ignored, with no quoting and no escaping. An empty or all-whitespace value, or a missing one, gives no argument. `@@...FORGE_FLAGS`, `@@...{FLAGS_@@MODE/FLAGS}`.
+- The slot (1.4) and `~~` (1.3) are found before any substitution: a `~~` or `@@` produced by `@@...` is an ordinary argument.
+- A marker inside another reference is an error: `ldenv: in "<arg>": @@~ and @@... cannot be nested in another reference`. In an assignment value, a marker is an error: `ldenv: in "<arg>": @@~ and @@... are for command arguments, not assignments`.
+- The 0.9 markers are errors that name the new ones: `ldenv: in "<arg>": @@? is now @@~ (drop the argument when empty)`, `ldenv: in "<arg>": @@* is now @@... (split the value into arguments)` (anywhere, nested too).
+
+### 5.2 Shells
+
+No form of sections 5 and 5.1 needs quoting in the shells that run `package.json` scripts or that people type in: pnpm and npm run a script with `sh -c` (bash on macOS and NixOS, dash on Debian and Ubuntu; `cmd` on Windows), and bash, zsh, fish and mksh leave `@@NAME`, `@@{...}` without a comma, `/`, `~`, `...`, `:-`, `:+`, `==` and `!=` untouched. This is why lists use `/` (bash, zsh, fish and mksh brace-expand an unquoted `{a,b}`, so `@@{A,B}` reached ldenv as `@@A @@B`) and the markers are not the glob characters `?` and `*` (zsh and fish refuse an unmatched glob; sh and bash replace it when a file matches).
+
+A comma can still appear inside `@@{...}`, in a default or a text (`@@{X:-a,b}`); such an argument must be quoted. ldenv checks package.json scripts: when the environment has `npm_lifecycle_script` (set by pnpm and npm to the script's text), ldenv and ldrun scan it after reading their options and before loading any file or running a command, as sh would read it (single and double quotes, backslash escapes, `#` comments, words split at unquoted space, tab, newline and `;&|()<>`), and when a word has an unquoted `,` inside an unquoted `@@{` (with or without a marker, `@@?{` and `@@*{` included) up to its matching `}`, they stop with exit status 2:
+
+```
+ldenv: the package.json script has a comma inside @@{...} in "<word>": sh splits that argument where sh is bash (macOS, NixOS); quote it, or separate names and values with /
+```
+
+The check is the same whatever `sh` is, so a script fails on Debian as it would on macOS. It does not see commands typed in a terminal, `.sh` files, or a command line that the script quotes for another shell (`sh -c '...'`, `concurrently "..."`): the inner shell brace-expands it, but the scan sees quoted text. Not covered, and documented in the README: pnpm's `shell-emulator=true` and Yarn's shell reject any `{` (quote braced forms there), and PowerShell rejects any word starting with `@`.
 
 ## 6. Watch mode (`ldenv -w`)
 

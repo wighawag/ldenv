@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.0 (unreleased)
+
+### Breaking: no form needs quoting in a shell
+
+pnpm and npm run `package.json` scripts with `sh`. On macOS and NixOS that `sh` is bash, which brace-expands an unquoted `{a,b}`, so `@@{A,B}` reached ldenv as the two arguments `@@A @@B`. Debian's `sh` (dash) leaves it whole, so the same script worked on one machine and failed on another. `?` and `*` are glob characters, which zsh and fish refuse unquoted. The forms now use characters no common shell touches (`spec/shell-safe-syntax.md`):
+
+- Lists are separated by `/`: `@@{A/B}`, `@@{ETH_NODE_URI_@@MODE/ETH_NODE_URI:-}`, `@@{MODE==localhost/memory:+--slow}`. A `,` in a list is an error that names `/`.
+- `@@?` (drop) is now `@@~`: `@@~{MODE!=localhost:+--skip-simulation}`, `--fork-url=@@~FORK_URL`. `@@*` (split) is now `@@...`: `@@...FORGE_FLAGS`. The old markers are errors that name the new ones.
+- In a `package.json` script, ldenv and ldrun read the script text (`npm_lifecycle_script`) and stop with an error on an unquoted comma inside `@@{...}` (now only possible in a default or text, such as `@@{X:-a,b}`, which needs quotes), whatever the machine's `sh`.
+- 0.9's README said `package.json` scripts need no quotes; that was wrong for any `@@{...,...}`.
+- Migration: `node scripts/migrate-0.10.mjs <project>` rewrites the 0.8 and 0.9 forms (`--dry-run` to preview) and removes the quotes that only protected a list comma. `scripts/migrate-0.8.mjs` (from 0.7) now writes `/` lists.
+
 ## 0.9.0
 
 ### New: conditional and list arguments

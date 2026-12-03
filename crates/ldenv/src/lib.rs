@@ -12,5 +12,6 @@ pub mod load;
 pub mod mode;
 pub mod process;
 pub mod run;
+pub mod script;
 pub mod subst;
 pub mod watch;

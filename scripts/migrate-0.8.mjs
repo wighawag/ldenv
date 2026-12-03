@@ -3,8 +3,8 @@
 //
 //   - in package.json scripts, zellij .kdl files and .sh files, in every ldenv command:
 //     `@=NAME=value` moved before the command as `NAME=value`; the `@:` and `:NAME:`
-//     forms of `@@` rewritten to `@@{...}`; `~~ @@` at the end to `@@`; a trailing
-//     `~~` dropped;
+//     forms of `@@` rewritten to `@@{...}` (lists separated by `/`, the 0.10 form);
+//     `~~ @@` at the end to `@@`; a trailing `~~` dropped;
 //   - in .env files: ENV_ROOT_FOLDER renamed LDENV_BASE_FOLDER, ENV_EXTRA_FILES renamed
 //     LDENV_EXTRA_FILES;
 //   - the layout of spec/monorepo-env.md: the root only forwards, packages load their
@@ -139,7 +139,7 @@ function rewriteReference(body) {
 		const seg = n.split(':');
 		return seg.map((s, i) => (i % 2 === 0 ? s : `@@${s}`)).join('');
 	});
-	const inner = list.join(',') + (def !== undefined ? `:-${def}` : '');
+	const inner = list.join('/') + (def !== undefined ? `:-${def}` : '');
 	const simple = def === undefined && list.length === 1 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(list[0]);
 	if (simple && (suffix === '' || !/^[A-Za-z0-9_]/.test(suffix))) return `@@${list[0]}${suffix}`;
 	return `@@{${inner}}${suffix}`;
@@ -166,7 +166,7 @@ function rewriteArg(arg) {
 						.map((s, i) => (i % 2 === 0 ? s : `@@${s}`))
 						.join(''),
 				);
-				out += `@@{${list.join(',')}}`;
+				out += `@@{${list.join('/')}}`;
 				void rest;
 			} else {
 				NAME.lastIndex = 0;
