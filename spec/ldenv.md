@@ -1,6 +1,6 @@
-# ldenv 0.8 specification
+# ldenv 0.9 specification
 
-The normative description of the `ldenv` and `ldrun` commands and of the JavaScript library, version 0.8. The rationale for each choice, and the survey of existing usage, are in [`redesign.md`](redesign.md) (revision 6, accepted). The behaviour of 0.7 is in [`cli-spec.md`](cli-spec.md). The acceptance suite (`acceptance/`) checks this document section by section; the differential tests (`difftest/`) check that the Rust code and the JavaScript library agree.
+The normative description of the `ldenv` and `ldrun` commands and of the JavaScript library, version 0.9 (0.8 plus the argument forms of section 5: conditions, `@@?` and `@@*`, see [`conditional-args.md`](conditional-args.md)). The rationale for each choice, and the survey of existing usage, are in [`redesign.md`](redesign.md) (revision 6, accepted). The behaviour of 0.7 is in [`cli-spec.md`](cli-spec.md). The acceptance suite (`acceptance/`) checks this document section by section; the differential tests (`difftest/`) check that the Rust code and the JavaScript library agree.
 
 ## 1. Commands
 
