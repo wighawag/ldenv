@@ -140,6 +140,12 @@ mod plat {
             matches!(outcome, Outcome::Signal(s)
                 if s == libc::SIGINT || s == libc::SIGQUIT || s == libc::SIGHUP)
         }
+
+        /// The command died of a hangup: the terminal is gone, so ldenv ends even when a
+        /// reload is pending (a restarted command would run on a dead terminal).
+        pub fn hung_up(outcome: Outcome) -> bool {
+            matches!(outcome, Outcome::Signal(s) if s == libc::SIGHUP)
+        }
     }
 }
 
@@ -178,6 +184,10 @@ mod plat {
         pub fn interrupted(outcome: Outcome) -> bool {
             // STATUS_CONTROL_C_EXIT
             matches!(outcome, Outcome::Code(c) if c as u32 == 0xC000013A)
+        }
+
+        pub fn hung_up(_outcome: Outcome) -> bool {
+            false
         }
     }
 }
@@ -284,7 +294,7 @@ pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
                 running = None;
                 plat.take_terminal_back();
                 let outcome = Outcome::from_status(status);
-                if Plat::interrupted(outcome) && change_at.is_none() {
+                if Plat::interrupted(outcome) && (change_at.is_none() || Plat::hung_up(outcome)) {
                     process::exit_with(outcome);
                 }
                 if !outcome.success() {
