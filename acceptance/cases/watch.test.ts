@@ -111,6 +111,30 @@ describe('watch mode: stop (spec 6)', () => {
 		});
 	}
 
+	// The command alone dies of the signal: what a terminal does when ldenv has made the
+	// command's group the foreground one (Ctrl+C, Ctrl+\, a hangup). A hangup reaches only
+	// the foreground group and the session leader, so under a parent without job control
+	// (a zellij pane running pnpm) ldenv gets nothing itself: it must end with the command,
+	// or it waits for a file change on a dead terminal, and its parents wait for it.
+	for (const signal of ['SIGINT', 'SIGQUIT', 'SIGHUP'] as const) {
+		it(`WATCH-035 the command dies of ${signal}: ldenv dies of it too`, async () => {
+			const s = sandbox();
+			s.write('.env', 'KEY=v');
+			// exec: the signal's default action, as a dev server gets it (a shell waiting
+			// for a child would defer or ignore it)
+			const cmd = s.script(
+				'exec-sleep.sh',
+				[`echo $$ >> "${s.path('pids')}"`, 'echo "KEY=$KEY"', 'exec sleep 30'].join('\n'),
+			);
+			const w = s.start(['-w', cmd]);
+			await w.waitFor('KEY=v\n');
+			const [pid] = pids(s);
+			process.kill(pid, signal);
+			await w.wait();
+			expect(w.signal).toBe(signal);
+		});
+	}
+
 	it('WATCH-017 SIGINT to the process group: the command stops, ldenv too', async () => {
 		const s = sandbox();
 		s.write('.env', 'KEY=v');
