@@ -155,12 +155,29 @@ In every argument of every command (not the command name itself) and in assignme
 - `@@NAME`: NAME is `[A-Za-z_][A-Za-z0-9_]*`, ending at the first other character (`@@MODE.json`, `http://@@HOST:@@PORT`).
 - `@@{...}`: a template, parsed on its source text before any inner substitution:
   - a name list: one or more names separated by `,`, each made of literal name characters and nested `@@NAME` or `@@{...}` references (a built name may contain any character its parts produce: `@@{ETH_NODE_URI_@@MODE}`);
-  - then optionally `:-default` or `-default`, the default running to the matching `}` (nested `@@{` counted) and itself substituted when used;
+  - then optionally one of:
+    - `:-default` or `-default`;
+    - `:+text` or `+text`;
+    - `==values:+text` or `!=values:+text`, where values are one or more values separated by `,`, each made of any characters except `,`, `:`, `}`, and nested references (possibly empty);
+  - the default or text running to the matching `}` (nested `@@{` counted) and itself substituted only when used;
   - then `}`.
-- The value: the first name in the list whose variable is set and non-empty (with `-`: set, even empty). None: the default if there is an operator; else an error: `ldenv: @@NAME is not set (or empty); give a default with @@{NAME:-default}` (for a list, the list is named).
+- The tested value: the first name in the list whose variable is set and non-empty (with `-` or `+`: set, even empty).
+- The result:
+  - no operator, `:-`, `-`: the tested value. None: the default if there is an operator; else an error: `ldenv: @@NAME is not set (or empty); give a default with @@{NAME:-default}` (for a list, the list is named);
+  - `:+`, `+`: the text when there is a tested value, else empty;
+  - `==`: the text when the tested value (empty when there is none) is exactly (case-sensitive) one of the values, else empty; `!=`: the text when it is none of them, else empty. A comparison without `:+text` is an error: `ldenv: in "<arg>": a comparison needs :+text (@@{X==a:+text})`.
 - An `@@` not followed by `{` or a name character is an error (except the slot).
 - The environment seen is the command's environment (3.4) with the assignments made so far.
-- No argument is ever dropped: an empty result is an empty argument.
+- An empty result is an empty argument, unless a marker says otherwise.
+
+### 5.1 Markers: `@@?` and `@@*`
+
+In a command argument, `@@` may be followed by a marker, `?` or `*`, then the name or the `@@{...}` template:
+
+- `@@?`, drop: the argument containing it is not passed when the reference produces an empty string. A `@@?` reference with no value and no default produces the empty string instead of the "is not set" error. With several `@@?` references in one argument, any empty one drops it. Other references of the argument keep their rules. `--fork-url=@@?FORK_URL`, `@@?{MODE!=localhost:+--skip-simulation}`.
+- `@@*`, split: the argument must be exactly one `@@*` reference, else an error: `ldenv: in "<arg>": @@* must be the whole argument`. The value is split on runs of ASCII whitespace (space, tab, line feed, form feed, carriage return) into arguments, leading and trailing whitespace ignored, with no quoting and no escaping. An empty or all-whitespace value, or a missing one, gives no argument. `@@*FORGE_FLAGS`, `@@*{FLAGS_@@MODE,FLAGS}`.
+- The slot (1.4) and `~~` (1.3) are found before any substitution: a `~~` or `@@` produced by `@@*` is an ordinary argument.
+- A marker inside another reference is an error: `ldenv: in "<arg>": @@? and @@* cannot be nested in another reference`. In an assignment value, a marker is an error: `ldenv: in "<arg>": @@? and @@* are for command arguments, not assignments`.
 
 ## 6. Watch mode (`ldenv -w`)
 

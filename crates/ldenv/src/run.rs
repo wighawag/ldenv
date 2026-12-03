@@ -175,18 +175,30 @@ pub fn prepare(
         let v = if cli.no_parse {
             value.clone()
         } else {
-            substitute_arg(value, &out.lookup_map())?
+            substitute_value(value, &out.lookup_map())?
         };
         out.set(name, v);
     }
     Ok(out)
 }
 
-/// Substitutes one argument (left as is when it is not UTF-8).
-pub fn substitute_arg(arg: &OsStr, map: &HashMap<String, String>) -> Result<OsString, Fail> {
+/// Substitutes an assignment value (left as is when it is not UTF-8).
+pub fn substitute_value(arg: &OsStr, map: &HashMap<String, String>) -> Result<OsString, Fail> {
     match arg.to_str() {
         Some(s) => Ok(subst::substitute(s, &|k| map.get(k).cloned())?.into()),
         None => Ok(arg.to_os_string()),
+    }
+}
+
+/// Substitutes one command argument into zero, one or several arguments
+/// (`@@?` drops, `@@*` splits); left as is when it is not UTF-8.
+pub fn substitute_arg(arg: &OsStr, map: &HashMap<String, String>) -> Result<Vec<OsString>, Fail> {
+    match arg.to_str() {
+        Some(s) => Ok(subst::substitute_arg(s, &|k| map.get(k).cloned())?
+            .into_iter()
+            .map(OsString::from)
+            .collect()),
+        None => Ok(vec![arg.to_os_string()]),
     }
 }
 
@@ -203,7 +215,7 @@ pub fn command_line(
         if i == 0 || no_parse {
             out.push(a.clone());
         } else {
-            out.push(substitute_arg(a, &map)?);
+            out.extend(substitute_arg(a, &map)?);
         }
     }
     let program = out.remove(0);

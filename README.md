@@ -72,7 +72,24 @@ ldenv echo @@{NAME:-default}              # a default when unset or empty
 ldenv echo @@{NAME-}                      # empty when unset, never an error
 ldenv echo @@{A,B}                        # the first one set
 ldenv echo @@{ETH_NODE_URI_@@MODE,ETH_NODE_URI}   # a name built from the mode
+ldenv echo @@{FORK_URL:+forking}          # the text when set and non-empty, else empty (+: when set)
+ldenv echo @@{MODE!=localhost:+live}      # the text unless MODE is localhost, else empty
+ldenv echo @@{MODE==localhost,memory:+dev}   # the text when MODE is one of the list, else empty
 ```
+
+An empty result is an empty argument. Two markers change that:
+
+```bash
+# @@? drops the whole argument when the reference is empty (unset is not an error)
+ldenv forge script Deploy.s.sol --broadcast @@?{MODE!=localhost:+--skip-simulation}
+ldenv anvil --fork-url=@@?FORK_URL        # no --fork-url= at all without FORK_URL
+
+# @@* splits the value on whitespace into several arguments (none when empty)
+ldenv forge script Deploy.s.sol @@*FORGE_FLAGS    # FORGE_FLAGS="--slow --legacy" gives two
+ldenv forge script Deploy.s.sol @@*{FORGE_FLAGS_@@MODE,FORGE_FLAGS}
+```
+
+`@@*` must be the whole argument; there is no quoting inside the value, so a word cannot contain spaces. In an interactive shell, quote these arguments (`'@@?{...}'`): bash expands `{a,b}` and zsh complains about `?` and `*`; `package.json` scripts need no quotes.
 
 `-P` passes the arguments as they are.
 
