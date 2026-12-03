@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+
+- Watch mode: when the command dies of SIGHUP (its terminal hung up), ldenv ends with it, as it does for SIGINT and SIGQUIT. In 0.8.0 ldenv kept waiting for a file change, so a dev server run with `ldenv -w` under a parent without job control (a zellij pane running `pnpm`) left ldenv, and the parents waiting for it, running after the session was killed.
+
 ## 0.8.0
 
 ldenv is now a native binary (Rust), with a redesigned command line. The npm package keeps the `loadEnv` library (rewritten to the same rules) and installs the binary for your platform. The specification is `spec/ldenv.md`; the reasons for each change are in `spec/redesign.md`. A migration script rewrites existing scripts (`scripts/migrate-0.8.mjs`).

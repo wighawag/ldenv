@@ -1,6 +1,6 @@
 [package]
 name = "ldenv"
-version = "0.8.0"
+version = "0.8.1"
 edition = "2024"
 description = "Load .env files by mode and run a command with them (and ldrun: the same command line without files)"
 keywords = ["dotenv", "env", "cli", "mode", "monorepo"]

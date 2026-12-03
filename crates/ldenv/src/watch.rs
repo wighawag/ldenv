@@ -131,8 +131,14 @@ mod plat {
         }
 
         /// The command died of Ctrl+C (or Ctrl+\): ldenv ends too.
+        ///
+        /// A hangup too: it reaches only the terminal's foreground group (the command's,
+        /// which ldenv made it) and the session leader, so under a parent without job
+        /// control (a zellij pane running pnpm) ldenv itself gets no signal, and waiting
+        /// for a file change would leave it, and every parent waiting for it, behind.
         pub fn interrupted(outcome: Outcome) -> bool {
-            matches!(outcome, Outcome::Signal(s) if s == libc::SIGINT || s == libc::SIGQUIT)
+            matches!(outcome, Outcome::Signal(s)
+                if s == libc::SIGINT || s == libc::SIGQUIT || s == libc::SIGHUP)
         }
     }
 }
