@@ -33,6 +33,9 @@ Arguments:
   ~~           runs the next command if the previous one succeeded
   @@           (a lone @@, ending a package.json script) the next argument is the mode
   @@NAME       the value of NAME; @@{{NAME:-default}}, @@{{A,B}}, @@{{X_@@MODE}}
+  @@{{X:+text}}  text when X is set; @@{{MODE!=localhost:+text}}, @@{{MODE==a,b:+text}}
+  @@?X         drop the argument when empty; @@?{{MODE!=localhost:+--flag}}
+  @@*X         split the value on whitespace into arguments (none when empty)
 
 Files, in increasing precedence: .env, LDENV_EXTRA_FILES, .env.local, .env.<mode>,
 .env.<mode>.local, then the environment. LDENV_OVERRIDE_FOLDER / LDENV_BASE_FOLDER in .env

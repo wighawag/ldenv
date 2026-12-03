@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### New: conditional and list arguments
+
+- `@@{X:+text}` and `@@{X+text}`: the text when X is set and non-empty (or set), else empty, as `${X:+text}` in files.
+- `@@{MODE==a,b:+text}` and `@@{MODE!=a,b:+text}`: the text when the value is (or is not) one of the list, else empty. An unset variable compares as empty.
+- `@@?`: the argument is dropped when the reference is empty, and an unset variable is not an error: `@@?{MODE!=localhost:+--skip-simulation}` passes `--skip-simulation` except on localhost, `--fork-url=@@?FORK_URL` passes nothing without FORK_URL.
+- `@@*`: the value is split on whitespace into several arguments (none when empty): `@@*FORGE_FLAGS`. It must be the whole argument; no quoting inside the value.
+- Existing forms are unchanged: without a marker, an empty result is still an empty argument. Design and alternatives: `spec/conditional-args.md`.
+
 ## 0.8.1
 
 - Watch mode: when the command dies of SIGHUP (its terminal hung up), ldenv ends with it, as it does for SIGINT and SIGQUIT. In 0.8.0 ldenv kept waiting for a file change, so a dev server run with `ldenv -w` under a parent without job control (a zellij pane running `pnpm`) left ldenv, and the parents waiting for it, running after the session was killed.
