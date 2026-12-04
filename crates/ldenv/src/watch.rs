@@ -64,12 +64,15 @@ mod plat {
 
     pub struct Plat {
         pub tty: Option<i32>,
+        /// SIGHUP was ignored when ldenv started (nohup): a lost terminal ends nothing
+        hup_ignored: bool,
         pub pending: Arc<AtomicI32>,
         _signals: Option<process::unix::SignalWatch>,
     }
 
     impl Plat {
         pub fn new() -> Plat {
+            let hup_ignored = process::unix::ignored_at_start(libc::SIGHUP);
             let pending = Arc::new(AtomicI32::new(0));
             let p = pending.clone();
             let signals = process::unix::SignalWatch::start(move |s| {
@@ -79,6 +82,7 @@ mod plat {
             .ok();
             Plat {
                 tty: process::unix::foreground_tty(),
+                hup_ignored,
                 pending,
                 _signals: signals,
             }
@@ -87,6 +91,20 @@ mod plat {
         pub fn signal(&self) -> Option<i32> {
             let s = self.pending.load(Ordering::SeqCst);
             (s != 0).then_some(s)
+        }
+
+        /// SIGHUP when the terminal ldenv handed to the command hung up (or is no
+        /// longer ldenv's controlling terminal). ldenv took itself out of the foreground
+        /// group, so the SIGHUP it would have got went to the command alone, and a
+        /// command that handles it and exits with a code (vite) would leave ldenv waiting
+        /// for a file change on a dead terminal, with every parent waiting for ldenv.
+        pub fn hangup(&self) -> Option<i32> {
+            match self.tty {
+                Some(fd) if !self.hup_ignored && unsafe { libc::tcgetpgrp(fd) } < 0 => {
+                    Some(libc::SIGHUP)
+                }
+                _ => None,
+            }
         }
 
         pub fn spawn(
@@ -162,6 +180,10 @@ mod plat {
         }
 
         pub fn signal(&self) -> Option<i32> {
+            None
+        }
+
+        pub fn hangup(&self) -> Option<i32> {
             None
         }
 
@@ -279,8 +301,12 @@ pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
                 next += 1;
             }
 
-            // a signal for ldenv
-            if let Some(s) = plat.signal() {
+            // a signal for ldenv (a hangup of its terminal counts as one)
+            let polling = last_poll.elapsed() >= POLL;
+            let signal = plat
+                .signal()
+                .or_else(|| if polling { plat.hangup() } else { None });
+            if let Some(s) = signal {
                 if let Some(mut child) = running.take() {
                     plat.terminate(&mut child);
                 }

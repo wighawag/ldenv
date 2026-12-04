@@ -1,4 +1,5 @@
 // Spec section 6: watch mode.
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import {describe, expect, it} from 'vitest';
 import {isAlive, sandbox, sleep, waitUntil, type Sandbox} from '../harness/ldenv.js';
@@ -32,6 +33,13 @@ function pids(s: Sandbox, file = 'pids'): number[] {
 }
 
 const ERR = {stream: 'stderr' as const};
+
+/** util-linux `script` (a pseudo-terminal) is on PATH */
+function hasScript(): boolean {
+	return (
+		spawnSync('script', ['--version'], {encoding: 'utf8'}).stdout?.includes('util-linux') ?? false
+	);
+}
 
 describe('watch mode: run (spec 6)', () => {
 	it('WATCH-001 -w / --watch run the command; stdout is the command own', async () => {
@@ -133,6 +141,51 @@ describe('watch mode: stop (spec 6)', () => {
 			await w.wait();
 			expect(w.signal).toBe(signal);
 		});
+	}
+
+	// The terminal hangs up (a zellij pane closed by `zellij kill-session`) and the command
+	// handles the SIGHUP and exits with a code (vite does): the command did not die of the
+	// signal, so WATCH-035 does not apply, and ldenv, which made the command's group the
+	// foreground one, got no SIGHUP of its own. It must still end, as it would have in the
+	// foreground group, or it waits for a file change on a dead terminal and every parent
+	// waits for it. A real pseudo-terminal (util-linux `script`), whose session leader is a
+	// shell that waits for ldenv (the pane's pnpm), hung up by killing `script`.
+	// The same with a command that ignores the hangup and keeps running: ldenv stops it, as
+	// it does for a SIGHUP of its own (WATCH-005).
+	for (const [how, trap] of [
+		['exits by itself', "trap 'exit 0' HUP"],
+		['ignores it', "trap '' HUP"],
+	] as const) {
+		it.runIf(process.platform === 'linux' && hasScript())(
+			`WATCH-036 the terminal hangs up and the command ${how}: ldenv ends, the command too`,
+			async () => {
+				const s = sandbox();
+				s.write('.env', 'KEY=v');
+				// $PPID: ldenv (the command is its child), tracked so a leak is cleaned up
+				const cmd = s.script(
+					'hup-exits.sh',
+					[
+						`echo $$ >> "${s.path('pids')}"`,
+						`echo $PPID >> "${s.path('ldenv-pids')}"`,
+						trap,
+						'echo "KEY=$KEY"',
+						'while true; do sleep 0.05; done',
+					].join('\n'),
+				);
+				const w = s.start([], {
+					exec: ['script', '-qfc', `ldenv -w ${cmd}; echo after`, '/dev/null'],
+				});
+				await w.waitFor('KEY=v');
+				const [pid] = pids(s);
+				const [ldenv] = pids(s, 'ldenv-pids');
+				s.track(pid);
+				s.track(ldenv);
+				w.kill('SIGKILL'); // the terminal's master side closes: a hangup
+				await w.wait();
+				await waitUntil(() => !isAlive(pid), 3000, 'the command to end');
+				await waitUntil(() => !isAlive(ldenv), 3000, 'ldenv to end');
+			},
+		);
 	}
 
 	it('WATCH-017 SIGINT to the process group: the command stops, ldenv too', async () => {

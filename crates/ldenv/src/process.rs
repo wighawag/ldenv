@@ -157,7 +157,7 @@ pub mod unix {
         }
     }
 
-    fn ignored_at_start(sig: i32) -> bool {
+    pub fn ignored_at_start(sig: i32) -> bool {
         unsafe {
             let mut old: libc::sigaction = std::mem::zeroed();
             libc::sigaction(sig, std::ptr::null(), &mut old) == 0

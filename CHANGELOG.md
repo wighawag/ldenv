@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Watch mode: when the terminal hangs up, ldenv ends (dying of SIGHUP) even when the command handled the hangup and exited with a code, as vite does. ldenv makes the command's group the terminal's foreground group, so the hangup's SIGHUP reaches the command and not ldenv; 0.8.1 covered only a command that dies of the signal. Before, `ldenv -w vite dev` in a zellij pane running `pnpm` left ldenv and the pnpm and shell parents waiting for it after `zellij kill-session`.
+
 ## 0.10.0
 
 ### Breaking: no form needs quoting in a shell
