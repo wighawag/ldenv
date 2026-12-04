@@ -34,11 +34,14 @@ function pids(s: Sandbox, file = 'pids'): number[] {
 
 const ERR = {stream: 'stderr' as const};
 
-/** util-linux `script` (a pseudo-terminal) is on PATH */
+/**
+ * util-linux `script` 2.35 or later is on PATH (a pseudo-terminal; earlier versions keep a
+ * second process holding the terminal, so killing `script` hangs nothing up)
+ */
 function hasScript(): boolean {
-	return (
-		spawnSync('script', ['--version'], {encoding: 'utf8'}).stdout?.includes('util-linux') ?? false
-	);
+	const out = spawnSync('script', ['--version'], {encoding: 'utf8'}).stdout ?? '';
+	const m = /util-linux (\d+)\.(\d+)/.exec(out);
+	return m !== null && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 35));
 }
 
 describe('watch mode: run (spec 6)', () => {
@@ -163,7 +166,7 @@ describe('watch mode: stop (spec 6)', () => {
 				s.write('.env', 'KEY=v');
 				// $PPID: ldenv (the command is its child), tracked so a leak is cleaned up
 				const cmd = s.script(
-					'hup-exits.sh',
+					'on-hup.sh',
 					[
 						`echo $$ >> "${s.path('pids')}"`,
 						`echo $PPID >> "${s.path('ldenv-pids')}"`,

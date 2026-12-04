@@ -269,6 +269,15 @@ pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
         let mut change_at: Option<(Instant, PathBuf)> = None;
         let mut last_poll = Instant::now();
         loop {
+            // a signal for ldenv (a hangup of its terminal counts as one), checked before
+            // a command starts: a reload never runs it on a dead terminal
+            if let Some(s) = plat.signal().or_else(|| plat.hangup()) {
+                if let Some(mut child) = running.take() {
+                    plat.terminate(&mut child);
+                }
+                process::exit_with(Outcome::Signal(s));
+            }
+
             // start the next command of the sequence
             if running.is_none()
                 && let Some(p) = &prepared
@@ -299,18 +308,6 @@ pub fn run(role: Role, cli: &Cli, base_env: &EnvList, cwd: &Path) -> ! {
                     }
                 }
                 next += 1;
-            }
-
-            // a signal for ldenv (a hangup of its terminal counts as one)
-            let polling = last_poll.elapsed() >= POLL;
-            let signal = plat
-                .signal()
-                .or_else(|| if polling { plat.hangup() } else { None });
-            if let Some(s) = signal {
-                if let Some(mut child) = running.take() {
-                    plat.terminate(&mut child);
-                }
-                process::exit_with(Outcome::Signal(s));
             }
 
             // the command ended
