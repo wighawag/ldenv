@@ -224,10 +224,17 @@ describe('watch mode: reload (spec 6)', () => {
 		await w.waitFor('KEY=1\n');
 		await waitUntil(() => pids(s, 'grandpids').length === 1, 3000, 'the grandchild');
 		const [grand] = pids(s, 'grandpids');
-		s.write('.env', 'KEY=2');
-		await w.waitFor('KEY=2\n');
-		await waitUntil(() => !isAlive(grand), 3000, 'the grandchild to stop');
-		for (const p of pids(s, 'grandpids')) s.track(p);
+		s.track(grand);
+		try {
+			s.write('.env', 'KEY=2');
+			await w.waitFor('KEY=2\n');
+			await waitUntil(() => !isAlive(grand), 3000, 'the grandchild to stop');
+			// the restarted command's grandchild writes its pid by itself, maybe after KEY=2:
+			// tracked only once written, or the sandbox's cleanup misses it and it runs on
+			await waitUntil(() => pids(s, 'grandpids').length === 2, 3000, 'the new grandchild');
+		} finally {
+			for (const p of pids(s, 'grandpids')) s.track(p);
+		}
 	});
 
 	it('WATCH-020 .env.local created after start triggers a reload', async () => {
